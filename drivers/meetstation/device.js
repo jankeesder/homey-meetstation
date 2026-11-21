@@ -1,0 +1,372 @@
+'use strict';
+
+const Homey = require('homey');
+const {
+  parseTopic, topicForCapability, parseNumber, parseOnOff, isOtaModus, silenceTimeoutMs,
+} = require('../../lib/meetstation');
+const caps = require('../../lib/capabilities');
+const battery = require('../../lib/battery');
+const forecast = require('../../lib/forecast');
+
+// Store at most one pressure reading per this interval (OTA mode measures every 30 s).
+const MIN_HISTORY_STEP_MS = 55 * 1000;
+
+const CHECK_INTERVAL_MS = 30 * 1000;
+
+// "Sensoren opnieuw zoeken" removes sensors without a message for this long.
+const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+// Write the "last seen" times per sensor at most this often (they only matter at the scale of hours).
+const SEEN_SAVE_MS = 10 * 60 * 1000;
+
+class MeetstationDevice extends Homey.Device {
+  async onInit() {
+    this.naam = this.getData().naam;
+    this.otaKnown = false; // true once we've seen <naam>/ota_mode on MQTT
+    this.queue = Promise.resolve(); // messages are handled one at a time (they can add capabilities)
+
+    this.history = this.getStoreValue('pressureHistory') || [];
+    this.recentVoltages = []; // last valid battery voltages, for the percentage (memory only)
+
+    // Homey: never both measure_battery and alarm_battery. Older versions had the alarm.
+    if (this.hasCapability('alarm_battery')) {
+      this.log('Removing alarm_battery (replaced by measure_battery)');
+      await this.removeCapability('alarm_battery').catch(this.error);
+    }
+
+    // Last live message per source capability. Capabilities without a time (older versions, new
+    // device) start now, so "Sensoren opnieuw zoeken" doesn't remove them right away.
+    this.seen = this.getStoreValue('capSeen') || {};
+    const now = Date.now();
+    for (const cap of this.getCapabilities()) {
+      if (!caps.isDerived(cap) && typeof this.seen[cap] !== 'number') this.seen[cap] = now;
+    }
+    await this.saveSeen();
+
+    for (const cap of this.getCapabilities()) await this.applyOptions(cap);
+    // Derived capabilities that a newer version gives (e.g. the OTA switch for a station without modus).
+    await this.ensureCapabilities([]);
+    this.registerUpdateModeListener();
+
+    const appLive = this.homey.app.getStationLastLive(this.naam);
+    const storedLive = this.getStoreValue('lastLive');
+    this.lastLive = Math.max(appLive || 0, storedLive || 0) || Date.now();
+    await this.setStoreValue('lastLive', this.lastLive).catch(this.error);
+
+    // Fill values right away from the retained messages the app already received. A topic the
+    // device has no capability for yet (e.g. a light sensor added later) adds it here.
+    this.ready = true;
+    for (const { topic, payload } of this.homey.app.getStationMessages(this.naam)) {
+      await this.handleMessage(parseTopic(topic), payload, true).catch(this.error);
+    }
+
+    await this.updateForecast(false);
+    await this.updateFogAndFrost(false);
+
+    this.checkTimer = this.homey.setInterval(() => this.checkAvailability().catch(this.error), CHECK_INTERVAL_MS);
+    await this.checkAvailability();
+    this.log(`Meetstation ${this.naam} initialized with ${this.getCapabilities().length} capabilities`);
+  }
+
+  async onUninit() {
+    this.homey.clearInterval(this.checkTimer);
+  }
+
+  async onDeleted() {
+    this.homey.clearInterval(this.checkTimer);
+  }
+
+  /** Capability value, or null when the device doesn't have the capability. */
+  value(capability) {
+    return this.hasCapability(capability) ? this.getCapabilityValue(capability) : null;
+  }
+
+  registerUpdateModeListener() {
+    if (this.updateModeListener || !this.hasCapability('meetstation_updatemodus')) return;
+    this.registerCapabilityListener('meetstation_updatemodus', async (value) => {
+      await this.homey.app.publishOtaMode(this.naam, value);
+    });
+    this.updateModeListener = true;
+  }
+
+  async applyOptions(capability) {
+    const wanted = caps.OPTIONS[capability];
+    if (!wanted) return;
+    let current = {};
+    try { current = this.getCapabilityOptions(capability) || {}; } catch (err) { /* no options yet */ }
+    const differs = Object.keys(wanted).some((k) => JSON.stringify(current[k]) !== JSON.stringify(wanted[k]));
+    if (differs) await this.setCapabilityOptions(capability, { ...current, ...wanted }).catch(this.error);
+  }
+
+  /** Adds capabilities for topics that came in, plus the derived capabilities they complete. */
+  async ensureCapabilities(sources) {
+    const missing = caps.capabilitiesFor([...this.getCapabilities(), ...sources])
+      .filter((cap) => !this.hasCapability(cap));
+    if (missing.length === 0) return;
+    for (const cap of missing) {
+      this.log(`Adding capability ${cap}`);
+      await this.addCapability(cap);
+      await this.applyOptions(cap);
+    }
+    if (missing.includes('meetstation_updatemodus')) {
+      await this.setCapabilityValue('meetstation_updatemodus', false);
+      this.registerUpdateModeListener();
+    }
+    // Newly added derived capabilities get their value from what's already there.
+    await this.updateForecast(false);
+    await this.updateFogAndFrost(false);
+  }
+
+  markSeen(capability) {
+    const isNew = typeof this.seen[capability] !== 'number';
+    this.seen[capability] = Date.now();
+    if (isNew || Date.now() - this.seenSavedAt > SEEN_SAVE_MS) this.saveSeen().catch(this.error);
+  }
+
+  async saveSeen() {
+    this.seenSavedAt = Date.now();
+    await this.setStoreValue('capSeen', this.seen).catch(this.error);
+  }
+
+  /** Called by the app for every MQTT message of this station. */
+  onMqttMessage(parsed, payload, retained) {
+    const run = this.queue.then(() => this.handleMessage(parsed, payload, retained));
+    this.queue = run.catch(() => {});
+    return run;
+  }
+
+  async handleMessage(parsed, payload, retained) {
+    if (!parsed) return;
+
+    if (!retained && parsed.kind !== 'ota') {
+      this.lastLive = Date.now();
+      this.setStoreValue('lastLive', this.lastLive).catch(this.error);
+      if (!this.getAvailable()) await this.setAvailable();
+    }
+
+    // A topic that comes in means the sensor is there, even if its first value is nan.
+    if (parsed.capability) {
+      if (!this.hasCapability(parsed.capability)) await this.ensureCapabilities([parsed.capability]);
+      if (!retained) this.markSeen(parsed.capability);
+    }
+
+    if (parsed.kind === 'sensor') {
+      const value = parseNumber(payload);
+      if (value === null) return; // nan: sensor failed, ignore
+      await this.setCapabilityValue(parsed.capability, value);
+      if (parsed.capability === 'measure_voltage') await this.updateBatteryPercent(value);
+
+      if (parsed.capability === 'measure_pressure' && !retained) {
+        await this.addPressureReading(value);
+        await this.updateForecast(true);
+      }
+      if (['temperatuur', 'luchtvochtigheid', 'dauwpunt'].includes(parsed.sensor)) {
+        await this.updateFogAndFrost(!retained);
+      }
+      return;
+    }
+
+    if (parsed.kind === 'binary') {
+      const on = parseOnOff(payload);
+      if (on !== null) await this.setCapabilityValue(parsed.capability, on);
+      return;
+    }
+
+    if (parsed.kind === 'modus') {
+      const modus = String(payload).trim();
+      if (!modus) return;
+      const previous = this.getCapabilityValue('meetstation_modus');
+      if (modus !== previous) {
+        await this.setCapabilityValue('meetstation_modus', modus);
+        if (previous !== null) {
+          await this.driver.modusChangedTrigger.trigger(this, { modus }).catch(this.error);
+        }
+      }
+      // No ota_mode published yet: derive the update mode from the modus text.
+      if (!this.otaKnown) await this.setCapabilityValue('meetstation_updatemodus', isOtaModus(modus));
+      await this.checkAvailability();
+      return;
+    }
+
+    if (parsed.kind === 'ota') {
+      const on = parseOnOff(payload);
+      if (on === null) return;
+      this.otaKnown = true;
+      if (this.hasCapability('meetstation_updatemodus')) await this.setCapabilityValue('meetstation_updatemodus', on);
+    }
+  }
+
+  async addPressureReading(pressure) {
+    const now = Date.now();
+    const last = this.history[this.history.length - 1];
+    if (last && now - last.t < MIN_HISTORY_STEP_MS) {
+      last.p = pressure; // keep the newest value, not an extra point
+    } else {
+      this.history = forecast.addReading(this.history, pressure, now);
+    }
+    await this.setStoreValue('pressureHistory', this.history).catch(this.error);
+  }
+
+  currentMonth() {
+    const month = new Date().toLocaleString('en-US', { timeZone: this.homey.clock.getTimezone(), month: 'numeric' });
+    return Number(month);
+  }
+
+  /** Pressure change over 3 h and the Zambretti forecast. `live`: allowed to fire Flow triggers. */
+  async updateForecast(live) {
+    if (!this.hasCapability('meetstation_voorspelling')) return;
+
+    // Measured from the newest reading, so a station that is briefly silent keeps its forecast.
+    const latest = this.history[this.history.length - 1];
+    const change = latest ? forecast.pressureChange3h(this.history, latest.t) : null;
+    const previousText = this.getCapabilityValue('meetstation_voorspelling');
+
+    if (change === null) {
+      await this.setCapabilityValue('meetstation_drukverandering', null);
+      await this.setCapabilityValue('meetstation_voorspelling', this.homey.__('forecast.not_enough_data'));
+      await this.setStoreValue('forecastLetter', null).catch(this.error);
+      return;
+    }
+
+    const trend = forecast.trendOf(change);
+    const letter = forecast.zambrettiLetter(latest.p, trend, this.currentMonth());
+    const text = forecast.forecastText(letter, this.homey.i18n.getLanguage());
+
+    await this.setCapabilityValue('meetstation_drukverandering', change);
+    await this.setCapabilityValue('meetstation_voorspelling', text);
+    await this.setStoreValue('forecastLetter', letter).catch(this.error);
+
+    if (live && previousText !== null && text !== previousText) {
+      await this.driver.voorspellingChangedTrigger.trigger(this, { tekst: text }).catch(this.error);
+    }
+
+    const fallingFast = forecast.isFallingFast(change);
+    const wasFallingFast = this.getStoreValue('fallingFast') === true;
+    if (fallingFast !== wasFallingFast) await this.setStoreValue('fallingFast', fallingFast).catch(this.error);
+    if (live && fallingFast && !wasFallingFast) {
+      await this.driver.pressureFallingFastTrigger.trigger(this, { drukverandering: change }).catch(this.error);
+    }
+  }
+
+  /** Fog and frost risk from temperature, humidity and the station's dew point. */
+  async updateFogAndFrost(live) {
+    if (!this.hasCapability('alarm_generic.mist')) return;
+    const temperature = this.getCapabilityValue('measure_temperature');
+    const humidity = this.getCapabilityValue('measure_humidity');
+    const dew = this.getCapabilityValue('measure_temperature.dauwpunt');
+
+    const fog = forecast.fogRisk(temperature, dew, humidity);
+    if (fog !== null) await this.setAlarm('alarm_generic.mist', fog, live && this.driver.mistBegintTrigger);
+
+    const frost = forecast.frostRisk(temperature, dew);
+    if (frost !== null) await this.setAlarm('alarm_generic.gladheid', frost, live && this.driver.gladheidBegintTrigger);
+  }
+
+  async setAlarm(capability, value, trigger) {
+    const previous = this.getCapabilityValue(capability);
+    if (previous === value) return;
+    await this.setCapabilityValue(capability, value);
+    if (trigger && value && previous === false) await trigger.trigger(this, {}).catch(this.error);
+  }
+
+  getForecastLetter() {
+    return this.getStoreValue('forecastLetter');
+  }
+
+  /** Battery percentage from the average of the last valid voltages (see lib/battery.js). */
+  async updateBatteryPercent(voltage) {
+    this.recentVoltages = battery.addVoltage(this.recentVoltages, voltage);
+    const percent = battery.voltageToPercent(battery.average(this.recentVoltages));
+    if (percent !== null && this.hasCapability('measure_battery')) {
+      await this.setCapabilityValue('measure_battery', percent);
+    }
+  }
+
+  async checkAvailability() {
+    const timeout = silenceTimeoutMs(this.value('meetstation_modus'));
+    const silent = Date.now() - this.lastLive > timeout;
+    if (silent && this.getAvailable()) {
+      await this.setUnavailable(this.homey.__('device.no_data_since', { time: this.formatTime(this.lastLive) }));
+    } else if (!silent && !this.getAvailable()) {
+      await this.setAvailable();
+    }
+  }
+
+  formatTime(ms) {
+    const locale = this.homey.i18n.getLanguage() === 'nl' ? 'nl-NL' : 'en-GB';
+    const date = new Date(ms);
+    const options = { timeZone: this.homey.clock.getTimezone(), hour: '2-digit', minute: '2-digit' };
+    if (Date.now() - ms > 20 * 60 * 60 * 1000) Object.assign(options, { day: 'numeric', month: 'short' });
+    return date.toLocaleString(locale, options);
+  }
+
+  async setUpdateMode(on) {
+    if (!this.hasCapability('meetstation_updatemodus')) throw new Error(this.homey.__('errors.no_modus'));
+    await this.homey.app.publishOtaMode(this.naam, on);
+    await this.setCapabilityValue('meetstation_updatemodus', on);
+  }
+
+  isUpdateModeOn() {
+    return this.value('meetstation_updatemodus') === true;
+  }
+
+  // ---- "Sensoren opnieuw zoeken" (repair) ----
+
+  /** What the repair would do: remove stale sensors (and what depends on them), reorder the rest. */
+  repairPlan() {
+    const current = this.getCapabilities();
+    const stale = caps.staleCapabilities(current, this.seen, this.lastLive, STALE_AFTER_MS);
+    const sources = current.filter((c) => !caps.isDerived(c) && !stale.includes(c));
+    const after = caps.capabilitiesFor(sources);
+    const remove = current.filter((c) => !after.includes(c));
+    const remaining = current.filter((c) => !remove.includes(c));
+    const { readd } = caps.reorderPlan(remaining);
+    const language = this.homey.i18n.getLanguage();
+    const describe = (list) => list.map((id) => ({ id, title: caps.title(id, language) }));
+    return { remove: describe(remove), reorder: describe(readd), staleHours: STALE_AFTER_MS / 3600000 };
+  }
+
+  async applyRepair({ reorder }) {
+    const plan = this.repairPlan();
+    const result = { removed: [], reordered: [], cleared: [], notCleared: [] };
+
+    for (const { id } of plan.remove) {
+      const topic = topicForCapability(this.naam, id);
+      if (topic) {
+        try {
+          await this.homey.app.clearRetained(topic);
+          result.cleared.push(topic);
+        } catch (err) {
+          result.notCleared.push(topic);
+        }
+      }
+      this.log(`Removing capability ${id}`);
+      await this.removeCapability(id);
+      delete this.seen[id];
+      result.removed.push(id);
+    }
+    await this.saveSeen();
+
+    if (reorder && plan.reorder.length > 0) {
+      const ids = plan.reorder.map(({ id }) => id);
+      const values = Object.fromEntries(ids.map((id) => [id, this.getCapabilityValue(id)]));
+      for (const id of ids) await this.removeCapability(id);
+      for (const id of ids) {
+        await this.addCapability(id);
+        await this.applyOptions(id);
+        if (values[id] !== null && values[id] !== undefined) {
+          await this.setCapabilityValue(id, values[id]).catch(this.error);
+        }
+      }
+      if (ids.includes('meetstation_updatemodus')) {
+        this.updateModeListener = false;
+        this.registerUpdateModeListener();
+      }
+      result.reordered = ids;
+    }
+    return result;
+  }
+
+}
+
+module.exports = MeetstationDevice;

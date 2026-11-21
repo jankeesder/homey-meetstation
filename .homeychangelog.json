@@ -1,0 +1,22 @@
+{
+  "1.3.0": {
+    "en": "Battery percentage (estimated from the battery voltage of the 18650 cell). The battery alarm and its settings are replaced by the percentage, as Homey does not allow both.",
+    "nl": "Accupercentage (geschat uit de accuspanning van de 18650-cel). Het accu-alarm en de instellingen daarvan zijn vervangen door het percentage, omdat Homey niet beide toestaat."
+  },
+  "1.2.1": {
+    "en": "Every station gets the OTA switch, also stations that don't send a mode.",
+    "nl": "Elk station krijgt de OTA-schakelaar, ook stations die geen modus sturen."
+  },
+  "1.2.0": {
+    "en": "Support for Meetstation v1.2: panel voltage, charging and the hygrometer temperature. Each station only shows the sensors it has; new sensors are added automatically. New repair function \"Search sensors again\" removes sensors that stopped reporting.",
+    "nl": "Ondersteuning voor Meetstation v1.2: paneelspanning, laden en de temperatuur van de hygrometer. Elk station toont alleen de sensoren die het heeft; nieuwe sensoren komen er vanzelf bij. Nieuwe herstelfunctie \"Sensoren opnieuw zoeken\" haalt sensoren weg die niets meer melden."
+  },
+  "1.1.0": {
+    "en": "New: dew point, a local weather forecast (Zambretti) with the pressure change over 3 hours, and fog and frost risk, with Flow cards. \"Mode\" is now called \"Update mode\" and the switch \"OTA on/off\". Existing devices get the new values automatically.",
+    "nl": "Nieuw: dauwpunt, een lokale weersvoorspelling (Zambretti) met de drukverandering over 3 uur, en kans op mist en gladheid, met Flowkaarten. \"Modus\" heet nu \"Update modus\" en de schakelaar \"OTA aan/uit\". Bestaande apparaten krijgen de nieuwe waarden vanzelf."
+  },
+  "1.0.0": {
+    "en": "First version.",
+    "nl": "Eerste versie."
+  }
+}

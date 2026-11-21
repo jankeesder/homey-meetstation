@@ -1,0 +1,77 @@
+<!doctype html>
+<html>
+<head>
+  <script type="text/javascript" src="/homey.js" data-origin="settings"></script>
+</head>
+<body>
+  <header class="homey-header">
+    <h1 class="homey-title" data-i18n="settings.title"></h1>
+    <p class="homey-subtitle" data-i18n="settings.subtitle"></p>
+  </header>
+
+  <fieldset class="homey-form-fieldset">
+    <legend class="homey-form-legend" data-i18n="settings.broker_legend"></legend>
+    <div class="homey-form-group">
+      <label class="homey-form-label" for="broker" data-i18n="settings.broker"></label>
+      <input class="homey-form-input" id="broker" type="text" placeholder="10.0.4.99" />
+    </div>
+    <div class="homey-form-group">
+      <label class="homey-form-label" for="port" data-i18n="settings.port"></label>
+      <input class="homey-form-input" id="port" type="number" min="1" max="65535" placeholder="1883" />
+    </div>
+    <div class="homey-form-group">
+      <label class="homey-form-label" for="username" data-i18n="settings.username"></label>
+      <input class="homey-form-input" id="username" type="text" autocomplete="off" />
+    </div>
+    <div class="homey-form-group">
+      <label class="homey-form-label" for="password" data-i18n="settings.password"></label>
+      <input class="homey-form-input" id="password" type="password" autocomplete="new-password" />
+    </div>
+  </fieldset>
+
+  <button id="save" class="homey-button-primary-full" data-i18n="settings.save"></button>
+
+  <fieldset class="homey-form-fieldset">
+    <legend class="homey-form-legend" data-i18n="settings.status_legend"></legend>
+    <p id="status">…</p>
+  </fieldset>
+
+  <script type="text/javascript">
+    function onHomeyReady(Homey) {
+      const fields = ['broker', 'port', 'username', 'password'];
+      const el = (id) => document.getElementById(id);
+
+      Promise.all(fields.map((key) => Homey.get(key).then((value) => {
+        el(key).value = value === null || value === undefined ? '' : value;
+      }))).catch((err) => Homey.alert(err.message || String(err)));
+
+      el('save').addEventListener('click', async () => {
+        try {
+          await Homey.set('broker', el('broker').value.trim() || '10.0.4.99');
+          await Homey.set('port', Number(el('port').value) || 1883);
+          await Homey.set('username', el('username').value.trim());
+          await Homey.set('password', el('password').value);
+          Homey.alert(Homey.__('settings.saved'));
+          setTimeout(refreshStatus, 3000);
+        } catch (err) {
+          Homey.alert(err.message || String(err));
+        }
+      });
+
+      function refreshStatus() {
+        Homey.api('GET', '/status', null, (err, status) => {
+          if (err) { el('status').textContent = err.message || String(err); return; }
+          let text = status.connected ? Homey.__('settings.connected') : Homey.__('settings.disconnected');
+          if (!status.connected && status.error) text += ` (${status.error})`;
+          text += '. ' + Homey.__('settings.stations') + ': ' + (status.stations.length ? status.stations.join(', ') : '—');
+          el('status').textContent = text;
+        });
+      }
+
+      refreshStatus();
+      setInterval(refreshStatus, 5000);
+      Homey.ready();
+    }
+  </script>
+</body>
+</html>

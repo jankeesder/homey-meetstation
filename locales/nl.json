@@ -1,0 +1,42 @@
+{
+  "device": {
+    "no_data_since": "Geen gegevens sinds __time__"
+  },
+  "errors": {
+    "not_connected": "Geen verbinding met de MQTT-broker. Controleer de app-instellingen.",
+    "no_modus": "Dit station heeft (nog) geen update modus gemeld."
+  },
+  "settings": {
+    "title": "Meetstation",
+    "subtitle": "Verbinding met de MQTT-broker waar je stations naartoe sturen.",
+    "broker_legend": "MQTT-broker",
+    "broker": "Broker-adres",
+    "port": "Poort",
+    "username": "Gebruikersnaam",
+    "password": "Wachtwoord",
+    "save": "Opslaan",
+    "saved": "Opgeslagen. De app maakt opnieuw verbinding.",
+    "status_legend": "Status",
+    "connected": "Verbonden",
+    "disconnected": "Niet verbonden",
+    "stations": "Geziene stations"
+  },
+  "forecast": {
+    "not_enough_data": "Nog te weinig gegevens"
+  },
+  "repair": {
+    "title": "Sensoren opnieuw zoeken",
+    "intro": "Sensoren waarvan al __hours__ uur geen bericht kwam terwijl het station wel meet, worden weggehaald, met hun Insights-geschiedenis. Hun bewaarde (retained) bericht op de broker wordt ook gewist. Flows die een weggehaalde of opnieuw aangemaakte waarde gebruiken, moet je daarna nakijken.",
+    "loading": "Even kijken…",
+    "remove_legend": "Weghalen",
+    "remove_none": "Geen: alle sensoren melden zich nog.",
+    "reorder_legend": "Volgorde",
+    "reorder_none": "De volgorde klopt al.",
+    "reorder_explain": "Homey kan een waarde alleen achteraan toevoegen. Om de volgorde te herstellen worden deze opnieuw aangemaakt; hun huidige waarde blijft, hun Insights-geschiedenis gaat verloren:",
+    "reorder_check": "Ook de volgorde herstellen",
+    "apply": "Uitvoeren",
+    "close": "Sluiten",
+    "result": "Klaar: __removed__ weggehaald, __reordered__ opnieuw geordend.",
+    "not_cleared": "Niet gewist op de broker (geen verbinding): __topics__"
+  }
+}

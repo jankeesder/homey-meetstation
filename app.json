@@ -1,0 +1,679 @@
+{
+  "_comment": "This file is generated. Please edit .homeycompose/app.json instead.",
+  "id": "nl.meetstation",
+  "version": "1.3.0",
+  "compatibility": ">=12.2.0",
+  "sdk": 3,
+  "platforms": [
+    "local"
+  ],
+  "name": {
+    "en": "Meetstation",
+    "nl": "Meetstation"
+  },
+  "description": {
+    "en": "Your own ESPHome weather stations in Homey via MQTT",
+    "nl": "Je eigen ESPHome-weerstations in Homey via MQTT"
+  },
+  "category": "climate",
+  "tags": {
+    "en": [
+      "weather station",
+      "mqtt",
+      "esphome",
+      "temperature",
+      "humidity",
+      "pressure"
+    ],
+    "nl": [
+      "weerstation",
+      "mqtt",
+      "esphome",
+      "temperatuur",
+      "luchtvochtigheid",
+      "luchtdruk"
+    ]
+  },
+  "permissions": [],
+  "images": {
+    "small": "/assets/images/small.png",
+    "large": "/assets/images/large.png",
+    "xlarge": "/assets/images/xlarge.png"
+  },
+  "author": {
+    "name": "Jan-kees de Rijke"
+  },
+  "brandColor": "#00796B",
+  "api": {
+    "getStatus": {
+      "method": "GET",
+      "path": "/status"
+    }
+  },
+  "flow": {
+    "triggers": [
+      {
+        "id": "modus_changed",
+        "title": {
+          "en": "Update mode changed",
+          "nl": "Update modus is veranderd"
+        },
+        "hint": {
+          "en": "When the station reports a different update mode, e.g. because of the battery or when OTA turns on.",
+          "nl": "Als het station een andere update modus meldt, bijvoorbeeld door de accu of als OTA aangaat."
+        },
+        "tokens": [
+          {
+            "name": "modus",
+            "type": "string",
+            "title": {
+              "en": "Update mode",
+              "nl": "Update modus"
+            },
+            "example": {
+              "en": "Normaal (5 min)",
+              "nl": "Normaal (5 min)"
+            }
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=meetstation"
+          }
+        ]
+      },
+      {
+        "id": "voorspelling_changed",
+        "title": {
+          "en": "Forecast changed",
+          "nl": "Voorspelling is veranderd"
+        },
+        "tokens": [
+          {
+            "name": "tekst",
+            "type": "string",
+            "title": {
+              "en": "Forecast",
+              "nl": "Voorspelling"
+            },
+            "example": {
+              "en": "Fine weather",
+              "nl": "Mooi weer"
+            }
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=meetstation"
+          }
+        ]
+      },
+      {
+        "id": "pressure_falling_fast",
+        "title": {
+          "en": "Pressure falling fast",
+          "nl": "Luchtdruk daalt snel"
+        },
+        "hint": {
+          "en": "Pressure drops more than 3.0 hPa in 3 hours: unsettled weather or a storm may be coming.",
+          "nl": "De luchtdruk daalt meer dan 3,0 hPa in 3 uur: onstuimig weer of storm op komst."
+        },
+        "tokens": [
+          {
+            "name": "drukverandering",
+            "type": "number",
+            "title": {
+              "en": "hPa/3 h",
+              "nl": "hPa/3 uur"
+            },
+            "example": -3.4
+          }
+        ],
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=meetstation"
+          }
+        ]
+      },
+      {
+        "id": "gladheid_begint",
+        "title": {
+          "en": "Frost risk begins",
+          "nl": "Kans op gladheid begint"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=meetstation"
+          }
+        ]
+      },
+      {
+        "id": "mist_begint",
+        "title": {
+          "en": "Fog risk begins",
+          "nl": "Kans op mist begint"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=meetstation"
+          }
+        ]
+      }
+    ],
+    "conditions": [
+      {
+        "id": "update_mode_on",
+        "title": {
+          "en": "OTA is !{{on|off}}",
+          "nl": "OTA staat !{{aan|uit}}"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=meetstation"
+          }
+        ]
+      },
+      {
+        "id": "voorspelling_is",
+        "title": {
+          "en": "Forecast !{{is|is not}} …",
+          "nl": "Voorspelling !{{is|is niet}} …"
+        },
+        "titleFormatted": {
+          "en": "Forecast !{{is|is not}} [[letter]]",
+          "nl": "Voorspelling !{{is|is niet}} [[letter]]"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=meetstation"
+          },
+          {
+            "name": "letter",
+            "type": "dropdown",
+            "title": {
+              "en": "Forecast",
+              "nl": "Voorspelling"
+            },
+            "values": [
+              {
+                "id": "A",
+                "title": {
+                  "en": "Settled fine",
+                  "nl": "Mooi, stabiel"
+                }
+              },
+              {
+                "id": "B",
+                "title": {
+                  "en": "Fine weather",
+                  "nl": "Mooi weer"
+                }
+              },
+              {
+                "id": "C",
+                "title": {
+                  "en": "Becoming fine",
+                  "nl": "Wordt mooi"
+                }
+              },
+              {
+                "id": "D",
+                "title": {
+                  "en": "Fine, becoming less settled",
+                  "nl": "Mooi, later wisselvalliger"
+                }
+              },
+              {
+                "id": "E",
+                "title": {
+                  "en": "Fine, possible showers",
+                  "nl": "Mooi, kans op een bui"
+                }
+              },
+              {
+                "id": "F",
+                "title": {
+                  "en": "Fairly fine, improving",
+                  "nl": "Redelijk mooi, wordt beter"
+                }
+              },
+              {
+                "id": "G",
+                "title": {
+                  "en": "Fairly fine, possible showers early",
+                  "nl": "Redelijk mooi, eerst kans op een bui"
+                }
+              },
+              {
+                "id": "H",
+                "title": {
+                  "en": "Fairly fine, showery later",
+                  "nl": "Redelijk mooi, later buien"
+                }
+              },
+              {
+                "id": "I",
+                "title": {
+                  "en": "Showery early, improving",
+                  "nl": "Eerst buien, daarna beter"
+                }
+              },
+              {
+                "id": "J",
+                "title": {
+                  "en": "Changeable, mending",
+                  "nl": "Wisselvallig, wordt beter"
+                }
+              },
+              {
+                "id": "K",
+                "title": {
+                  "en": "Fairly fine, showers likely",
+                  "nl": "Redelijk mooi, buien waarschijnlijk"
+                }
+              },
+              {
+                "id": "L",
+                "title": {
+                  "en": "Rather unsettled, clearing later",
+                  "nl": "Vrij wisselvallig, later opklaringen"
+                }
+              },
+              {
+                "id": "M",
+                "title": {
+                  "en": "Unsettled, probably improving",
+                  "nl": "Wisselvallig, waarschijnlijk beter"
+                }
+              },
+              {
+                "id": "N",
+                "title": {
+                  "en": "Showery, bright intervals",
+                  "nl": "Buien met opklaringen"
+                }
+              },
+              {
+                "id": "O",
+                "title": {
+                  "en": "Showery, becoming more unsettled",
+                  "nl": "Buien, wordt wisselvalliger"
+                }
+              },
+              {
+                "id": "P",
+                "title": {
+                  "en": "Changeable, some rain",
+                  "nl": "Wisselvallig, af en toe regen"
+                }
+              },
+              {
+                "id": "Q",
+                "title": {
+                  "en": "Unsettled, short fine intervals",
+                  "nl": "Wisselvallig, korte mooie perioden"
+                }
+              },
+              {
+                "id": "R",
+                "title": {
+                  "en": "Unsettled, rain later",
+                  "nl": "Wisselvallig, later regen"
+                }
+              },
+              {
+                "id": "S",
+                "title": {
+                  "en": "Unsettled, rain at times",
+                  "nl": "Wisselvallig, nu en dan regen"
+                }
+              },
+              {
+                "id": "T",
+                "title": {
+                  "en": "Very unsettled, finer at times",
+                  "nl": "Zeer wisselvallig, soms beter"
+                }
+              },
+              {
+                "id": "U",
+                "title": {
+                  "en": "Rain at times, worse later",
+                  "nl": "Nu en dan regen, later slechter"
+                }
+              },
+              {
+                "id": "V",
+                "title": {
+                  "en": "Rain at times, becoming very unsettled",
+                  "nl": "Nu en dan regen, wordt zeer wisselvallig"
+                }
+              },
+              {
+                "id": "W",
+                "title": {
+                  "en": "Rain at frequent intervals",
+                  "nl": "Vaak regen"
+                }
+              },
+              {
+                "id": "X",
+                "title": {
+                  "en": "Very unsettled, rain",
+                  "nl": "Zeer wisselvallig, regen"
+                }
+              },
+              {
+                "id": "Y",
+                "title": {
+                  "en": "Stormy, possibly improving",
+                  "nl": "Onstuimig, mogelijk beter"
+                }
+              },
+              {
+                "id": "Z",
+                "title": {
+                  "en": "Stormy, much rain",
+                  "nl": "Onstuimig, veel regen"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "actions": [
+      {
+        "id": "set_update_mode",
+        "title": {
+          "en": "Turn OTA on/off",
+          "nl": "OTA aan/uit"
+        },
+        "titleFormatted": {
+          "en": "Turn OTA [[state]]",
+          "nl": "Zet OTA [[state]]"
+        },
+        "hint": {
+          "en": "On: the station stays awake at its next round so it can be updated over WiFi. Off: it goes back to sleep.",
+          "nl": "Aan: het station blijft bij de volgende ronde wakker, zodat je het via WiFi kunt updaten. Uit: het slaapt weer."
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=meetstation"
+          },
+          {
+            "name": "state",
+            "type": "dropdown",
+            "title": {
+              "en": "State",
+              "nl": "Stand"
+            },
+            "values": [
+              {
+                "id": "on",
+                "title": {
+                  "en": "on",
+                  "nl": "aan"
+                }
+              },
+              {
+                "id": "off",
+                "title": {
+                  "en": "off",
+                  "nl": "uit"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "drivers": [
+    {
+      "name": {
+        "en": "Meetstation",
+        "nl": "Meetstation"
+      },
+      "class": "sensor",
+      "platforms": [
+        "local"
+      ],
+      "connectivity": [
+        "lan"
+      ],
+      "capabilities": [
+        "measure_temperature",
+        "measure_temperature.hygrometer",
+        "measure_humidity",
+        "measure_temperature.dauwpunt",
+        "measure_pressure",
+        "measure_pressure.station",
+        "measure_luminance",
+        "measure_voltage",
+        "measure_battery",
+        "measure_voltage.paneel",
+        "meetstation_laden",
+        "measure_signal_strength",
+        "meetstation_modus",
+        "meetstation_updatemodus",
+        "meetstation_voorspelling",
+        "meetstation_drukverandering",
+        "alarm_generic.mist",
+        "alarm_generic.gladheid"
+      ],
+      "capabilitiesOptions": {
+        "measure_temperature": {
+          "decimals": 1
+        },
+        "measure_pressure": {
+          "title": {
+            "en": "Pressure (sea level)",
+            "nl": "Luchtdruk (zeeniveau)"
+          },
+          "decimals": 1
+        },
+        "measure_pressure.station": {
+          "title": {
+            "en": "Pressure (station)",
+            "nl": "Luchtdruk (station)"
+          },
+          "decimals": 1
+        },
+        "measure_voltage": {
+          "title": {
+            "en": "Battery voltage",
+            "nl": "Accuspanning"
+          },
+          "decimals": 2
+        },
+        "measure_signal_strength": {
+          "title": {
+            "en": "WiFi signal",
+            "nl": "WiFi-signaal"
+          },
+          "units": {
+            "en": "dBm"
+          }
+        },
+        "measure_temperature.dauwpunt": {
+          "title": {
+            "en": "Dew point",
+            "nl": "Dauwpunt"
+          },
+          "decimals": 1
+        },
+        "alarm_generic.mist": {
+          "title": {
+            "en": "Fog risk",
+            "nl": "Kans op mist"
+          },
+          "insightsTitleTrue": {
+            "en": "Fog risk",
+            "nl": "Kans op mist"
+          },
+          "insightsTitleFalse": {
+            "en": "No fog risk",
+            "nl": "Geen kans op mist"
+          }
+        },
+        "alarm_generic.gladheid": {
+          "title": {
+            "en": "Frost / slippery risk",
+            "nl": "Kans op gladheid"
+          },
+          "insightsTitleTrue": {
+            "en": "Frost risk",
+            "nl": "Kans op gladheid"
+          },
+          "insightsTitleFalse": {
+            "en": "No frost risk",
+            "nl": "Geen kans op gladheid"
+          }
+        },
+        "measure_temperature.hygrometer": {
+          "title": {
+            "en": "Temperature hygrometer",
+            "nl": "Temperatuur hygrometer"
+          },
+          "decimals": 1
+        },
+        "measure_voltage.paneel": {
+          "title": {
+            "en": "Panel voltage",
+            "nl": "Paneelspanning"
+          },
+          "decimals": 2
+        }
+      },
+      "energy": {
+        "batteries": [
+          "OTHER"
+        ]
+      },
+      "pair": [
+        {
+          "id": "list_devices",
+          "template": "list_devices",
+          "navigation": {
+            "next": "add_devices"
+          }
+        },
+        {
+          "id": "add_devices",
+          "template": "add_devices"
+        }
+      ],
+      "repair": [
+        {
+          "id": "sensoren"
+        }
+      ],
+      "images": {
+        "small": "/drivers/meetstation/assets/images/small.png",
+        "large": "/drivers/meetstation/assets/images/large.png",
+        "xlarge": "/drivers/meetstation/assets/images/xlarge.png"
+      },
+      "id": "meetstation"
+    }
+  ],
+  "capabilities": {
+    "meetstation_drukverandering": {
+      "type": "number",
+      "title": {
+        "en": "Pressure change 3 h",
+        "nl": "Drukverandering 3 uur"
+      },
+      "units": {
+        "en": "hPa"
+      },
+      "decimals": 1,
+      "min": -50,
+      "max": 50,
+      "getable": true,
+      "setable": false,
+      "insights": true,
+      "uiComponent": "sensor",
+      "icon": "/assets/drukverandering.svg"
+    },
+    "meetstation_laden": {
+      "type": "boolean",
+      "title": {
+        "en": "Charging",
+        "nl": "Laden"
+      },
+      "getable": true,
+      "setable": false,
+      "insights": true,
+      "insightsTitleTrue": {
+        "en": "Charging",
+        "nl": "Laden"
+      },
+      "insightsTitleFalse": {
+        "en": "Not charging",
+        "nl": "Niet laden"
+      },
+      "uiComponent": "sensor",
+      "icon": "/assets/laden.svg"
+    },
+    "meetstation_modus": {
+      "type": "string",
+      "title": {
+        "en": "Update mode",
+        "nl": "Update modus"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/assets/modus.svg"
+    },
+    "meetstation_updatemodus": {
+      "type": "boolean",
+      "title": {
+        "en": "OTA on/off",
+        "nl": "OTA aan/uit"
+      },
+      "getable": true,
+      "setable": true,
+      "insights": true,
+      "insightsTitleTrue": {
+        "en": "OTA on",
+        "nl": "OTA aan"
+      },
+      "insightsTitleFalse": {
+        "en": "OTA off",
+        "nl": "OTA uit"
+      },
+      "uiComponent": "toggle",
+      "uiQuickAction": false,
+      "icon": "/assets/update.svg"
+    },
+    "meetstation_voorspelling": {
+      "type": "string",
+      "title": {
+        "en": "Forecast",
+        "nl": "Voorspelling"
+      },
+      "getable": true,
+      "setable": false,
+      "uiComponent": "sensor",
+      "icon": "/assets/voorspelling.svg"
+    }
+  }
+}

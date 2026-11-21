@@ -1,0 +1,18 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Pressure change 3 h",
+    "nl": "Drukverandering 3 uur"
+  },
+  "units": {
+    "en": "hPa"
+  },
+  "decimals": 1,
+  "min": -50,
+  "max": 50,
+  "getable": true,
+  "setable": false,
+  "insights": true,
+  "uiComponent": "sensor",
+  "icon": "/assets/drukverandering.svg"
+}

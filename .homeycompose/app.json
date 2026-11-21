@@ -1,0 +1,33 @@
+{
+  "id": "nl.meetstation",
+  "version": "1.3.0",
+  "compatibility": ">=12.2.0",
+  "sdk": 3,
+  "platforms": ["local"],
+  "name": {
+    "en": "Meetstation",
+    "nl": "Meetstation"
+  },
+  "description": {
+    "en": "Your own ESPHome weather stations in Homey via MQTT",
+    "nl": "Je eigen ESPHome-weerstations in Homey via MQTT"
+  },
+  "category": "climate",
+  "tags": {
+    "en": ["weather station", "mqtt", "esphome", "temperature", "humidity", "pressure"],
+    "nl": ["weerstation", "mqtt", "esphome", "temperatuur", "luchtvochtigheid", "luchtdruk"]
+  },
+  "permissions": [],
+  "images": {
+    "small":  "/assets/images/small.png",
+    "large":  "/assets/images/large.png",
+    "xlarge": "/assets/images/xlarge.png"
+  },
+  "author": {
+    "name": "Jan-kees de Rijke"
+  },
+  "brandColor": "#00796B",
+  "api": {
+    "getStatus": { "method": "GET", "path": "/status" }
+  }
+}

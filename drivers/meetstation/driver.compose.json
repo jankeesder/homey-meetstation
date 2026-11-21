@@ -1,0 +1,145 @@
+{
+  "name": {
+    "en": "Meetstation",
+    "nl": "Meetstation"
+  },
+  "class": "sensor",
+  "platforms": [
+    "local"
+  ],
+  "connectivity": [
+    "lan"
+  ],
+  "capabilities": [
+    "measure_temperature",
+    "measure_temperature.hygrometer",
+    "measure_humidity",
+    "measure_temperature.dauwpunt",
+    "measure_pressure",
+    "measure_pressure.station",
+    "measure_luminance",
+    "measure_voltage",
+    "measure_battery",
+    "measure_voltage.paneel",
+    "meetstation_laden",
+    "measure_signal_strength",
+    "meetstation_modus",
+    "meetstation_updatemodus",
+    "meetstation_voorspelling",
+    "meetstation_drukverandering",
+    "alarm_generic.mist",
+    "alarm_generic.gladheid"
+  ],
+  "capabilitiesOptions": {
+    "measure_temperature": {
+      "decimals": 1
+    },
+    "measure_pressure": {
+      "title": {
+        "en": "Pressure (sea level)",
+        "nl": "Luchtdruk (zeeniveau)"
+      },
+      "decimals": 1
+    },
+    "measure_pressure.station": {
+      "title": {
+        "en": "Pressure (station)",
+        "nl": "Luchtdruk (station)"
+      },
+      "decimals": 1
+    },
+    "measure_voltage": {
+      "title": {
+        "en": "Battery voltage",
+        "nl": "Accuspanning"
+      },
+      "decimals": 2
+    },
+    "measure_signal_strength": {
+      "title": {
+        "en": "WiFi signal",
+        "nl": "WiFi-signaal"
+      },
+      "units": {
+        "en": "dBm"
+      }
+    },
+    "measure_temperature.dauwpunt": {
+      "title": {
+        "en": "Dew point",
+        "nl": "Dauwpunt"
+      },
+      "decimals": 1
+    },
+    "alarm_generic.mist": {
+      "title": {
+        "en": "Fog risk",
+        "nl": "Kans op mist"
+      },
+      "insightsTitleTrue": {
+        "en": "Fog risk",
+        "nl": "Kans op mist"
+      },
+      "insightsTitleFalse": {
+        "en": "No fog risk",
+        "nl": "Geen kans op mist"
+      }
+    },
+    "alarm_generic.gladheid": {
+      "title": {
+        "en": "Frost / slippery risk",
+        "nl": "Kans op gladheid"
+      },
+      "insightsTitleTrue": {
+        "en": "Frost risk",
+        "nl": "Kans op gladheid"
+      },
+      "insightsTitleFalse": {
+        "en": "No frost risk",
+        "nl": "Geen kans op gladheid"
+      }
+    },
+    "measure_temperature.hygrometer": {
+      "title": {
+        "en": "Temperature hygrometer",
+        "nl": "Temperatuur hygrometer"
+      },
+      "decimals": 1
+    },
+    "measure_voltage.paneel": {
+      "title": {
+        "en": "Panel voltage",
+        "nl": "Paneelspanning"
+      },
+      "decimals": 2
+    }
+  },
+  "energy": {
+    "batteries": [
+      "OTHER"
+    ]
+  },
+  "pair": [
+    {
+      "id": "list_devices",
+      "template": "list_devices",
+      "navigation": {
+        "next": "add_devices"
+      }
+    },
+    {
+      "id": "add_devices",
+      "template": "add_devices"
+    }
+  ],
+  "repair": [
+    {
+      "id": "sensoren"
+    }
+  ],
+  "images": {
+    "small": "/drivers/meetstation/assets/images/small.png",
+    "large": "/drivers/meetstation/assets/images/large.png",
+    "xlarge": "/drivers/meetstation/assets/images/xlarge.png"
+  }
+}

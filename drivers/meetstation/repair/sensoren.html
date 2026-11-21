@@ -1,0 +1,84 @@
+<header class="homey-header">
+  <h1 class="homey-title" data-i18n="repair.title"></h1>
+  <p class="homey-subtitle" id="intro"></p>
+</header>
+
+<div id="loading" data-i18n="repair.loading"></div>
+
+<div id="plan" style="display: none;">
+  <h2 class="homey-form-legend" data-i18n="repair.remove_legend"></h2>
+  <ul id="remove"></ul>
+  <p id="remove-none" data-i18n="repair.remove_none" style="display: none;"></p>
+
+  <h2 class="homey-form-legend" data-i18n="repair.reorder_legend"></h2>
+  <p id="reorder-none" data-i18n="repair.reorder_none" style="display: none;"></p>
+  <div id="reorder-block" style="display: none;">
+    <p data-i18n="repair.reorder_explain"></p>
+    <ul id="reorder"></ul>
+    <label class="homey-form-checkbox">
+      <input class="homey-form-checkbox-input" type="checkbox" id="do-reorder">
+      <span class="homey-form-checkbox-checkmark"></span>
+      <span class="homey-form-checkbox-text" data-i18n="repair.reorder_check"></span>
+    </label>
+  </div>
+
+  <p></p>
+  <button class="homey-button-primary-full" id="apply" data-i18n="repair.apply"></button>
+</div>
+
+<div id="result" style="display: none;">
+  <p id="result-text"></p>
+  <button class="homey-button-primary-full" id="close" data-i18n="repair.close"></button>
+</div>
+
+<script type="application/javascript">
+  function fill(listId, items) {
+    var list = document.getElementById(listId);
+    list.innerHTML = '';
+    items.forEach(function (item) {
+      var li = document.createElement('li');
+      li.textContent = item.title;
+      list.appendChild(li);
+    });
+  }
+
+  Homey.setTitle(Homey.__('repair.title'));
+
+  Homey.emit('plan', {}).then(function (plan) {
+    document.getElementById('intro').textContent = Homey.__('repair.intro', { hours: plan.staleHours });
+    fill('remove', plan.remove);
+    document.getElementById('remove-none').style.display = plan.remove.length ? 'none' : 'block';
+    fill('reorder', plan.reorder);
+    document.getElementById('reorder-none').style.display = plan.reorder.length ? 'none' : 'block';
+    document.getElementById('reorder-block').style.display = plan.reorder.length ? 'block' : 'none';
+    document.getElementById('loading').style.display = 'none';
+    document.getElementById('plan').style.display = 'block';
+  }).catch(function (err) {
+    Homey.alert(err.message || String(err), 'error');
+  });
+
+  document.getElementById('apply').addEventListener('click', function () {
+    var button = document.getElementById('apply');
+    button.disabled = true;
+    Homey.showLoadingOverlay();
+    Homey.emit('apply', { reorder: document.getElementById('do-reorder').checked }).then(function (result) {
+      Homey.hideLoadingOverlay();
+      var text = Homey.__('repair.result', {
+        removed: result.removed.length,
+        reordered: result.reordered.length,
+      });
+      if (result.notCleared.length) text += ' ' + Homey.__('repair.not_cleared', { topics: result.notCleared.join(', ') });
+      document.getElementById('result-text').textContent = text;
+      document.getElementById('plan').style.display = 'none';
+      document.getElementById('result').style.display = 'block';
+    }).catch(function (err) {
+      Homey.hideLoadingOverlay();
+      button.disabled = false;
+      Homey.alert(err.message || String(err), 'error');
+    });
+  });
+
+  document.getElementById('close').addEventListener('click', function () {
+    Homey.done();
+  });
+</script>

@@ -1,0 +1,343 @@
+{
+  "triggers": [
+    {
+      "id": "modus_changed",
+      "title": {
+        "en": "Update mode changed",
+        "nl": "Update modus is veranderd"
+      },
+      "hint": {
+        "en": "When the station reports a different update mode, e.g. because of the battery or when OTA turns on.",
+        "nl": "Als het station een andere update modus meldt, bijvoorbeeld door de accu of als OTA aangaat."
+      },
+      "tokens": [
+        {
+          "name": "modus",
+          "type": "string",
+          "title": {
+            "en": "Update mode",
+            "nl": "Update modus"
+          },
+          "example": {
+            "en": "Normaal (5 min)",
+            "nl": "Normaal (5 min)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "voorspelling_changed",
+      "title": {
+        "en": "Forecast changed",
+        "nl": "Voorspelling is veranderd"
+      },
+      "tokens": [
+        {
+          "name": "tekst",
+          "type": "string",
+          "title": {
+            "en": "Forecast",
+            "nl": "Voorspelling"
+          },
+          "example": {
+            "en": "Fine weather",
+            "nl": "Mooi weer"
+          }
+        }
+      ]
+    },
+    {
+      "id": "pressure_falling_fast",
+      "title": {
+        "en": "Pressure falling fast",
+        "nl": "Luchtdruk daalt snel"
+      },
+      "hint": {
+        "en": "Pressure drops more than 3.0 hPa in 3 hours: unsettled weather or a storm may be coming.",
+        "nl": "De luchtdruk daalt meer dan 3,0 hPa in 3 uur: onstuimig weer of storm op komst."
+      },
+      "tokens": [
+        {
+          "name": "drukverandering",
+          "type": "number",
+          "title": {
+            "en": "hPa/3 h",
+            "nl": "hPa/3 uur"
+          },
+          "example": -3.4
+        }
+      ]
+    },
+    {
+      "id": "gladheid_begint",
+      "title": {
+        "en": "Frost risk begins",
+        "nl": "Kans op gladheid begint"
+      }
+    },
+    {
+      "id": "mist_begint",
+      "title": {
+        "en": "Fog risk begins",
+        "nl": "Kans op mist begint"
+      }
+    }
+  ],
+  "conditions": [
+    {
+      "id": "update_mode_on",
+      "title": {
+        "en": "OTA is !{{on|off}}",
+        "nl": "OTA staat !{{aan|uit}}"
+      }
+    },
+    {
+      "id": "voorspelling_is",
+      "title": {
+        "en": "Forecast !{{is|is not}} …",
+        "nl": "Voorspelling !{{is|is niet}} …"
+      },
+      "titleFormatted": {
+        "en": "Forecast !{{is|is not}} [[letter]]",
+        "nl": "Voorspelling !{{is|is niet}} [[letter]]"
+      },
+      "args": [
+        {
+          "name": "letter",
+          "type": "dropdown",
+          "title": {
+            "en": "Forecast",
+            "nl": "Voorspelling"
+          },
+          "values": [
+            {
+              "id": "A",
+              "title": {
+                "en": "Settled fine",
+                "nl": "Mooi, stabiel"
+              }
+            },
+            {
+              "id": "B",
+              "title": {
+                "en": "Fine weather",
+                "nl": "Mooi weer"
+              }
+            },
+            {
+              "id": "C",
+              "title": {
+                "en": "Becoming fine",
+                "nl": "Wordt mooi"
+              }
+            },
+            {
+              "id": "D",
+              "title": {
+                "en": "Fine, becoming less settled",
+                "nl": "Mooi, later wisselvalliger"
+              }
+            },
+            {
+              "id": "E",
+              "title": {
+                "en": "Fine, possible showers",
+                "nl": "Mooi, kans op een bui"
+              }
+            },
+            {
+              "id": "F",
+              "title": {
+                "en": "Fairly fine, improving",
+                "nl": "Redelijk mooi, wordt beter"
+              }
+            },
+            {
+              "id": "G",
+              "title": {
+                "en": "Fairly fine, possible showers early",
+                "nl": "Redelijk mooi, eerst kans op een bui"
+              }
+            },
+            {
+              "id": "H",
+              "title": {
+                "en": "Fairly fine, showery later",
+                "nl": "Redelijk mooi, later buien"
+              }
+            },
+            {
+              "id": "I",
+              "title": {
+                "en": "Showery early, improving",
+                "nl": "Eerst buien, daarna beter"
+              }
+            },
+            {
+              "id": "J",
+              "title": {
+                "en": "Changeable, mending",
+                "nl": "Wisselvallig, wordt beter"
+              }
+            },
+            {
+              "id": "K",
+              "title": {
+                "en": "Fairly fine, showers likely",
+                "nl": "Redelijk mooi, buien waarschijnlijk"
+              }
+            },
+            {
+              "id": "L",
+              "title": {
+                "en": "Rather unsettled, clearing later",
+                "nl": "Vrij wisselvallig, later opklaringen"
+              }
+            },
+            {
+              "id": "M",
+              "title": {
+                "en": "Unsettled, probably improving",
+                "nl": "Wisselvallig, waarschijnlijk beter"
+              }
+            },
+            {
+              "id": "N",
+              "title": {
+                "en": "Showery, bright intervals",
+                "nl": "Buien met opklaringen"
+              }
+            },
+            {
+              "id": "O",
+              "title": {
+                "en": "Showery, becoming more unsettled",
+                "nl": "Buien, wordt wisselvalliger"
+              }
+            },
+            {
+              "id": "P",
+              "title": {
+                "en": "Changeable, some rain",
+                "nl": "Wisselvallig, af en toe regen"
+              }
+            },
+            {
+              "id": "Q",
+              "title": {
+                "en": "Unsettled, short fine intervals",
+                "nl": "Wisselvallig, korte mooie perioden"
+              }
+            },
+            {
+              "id": "R",
+              "title": {
+                "en": "Unsettled, rain later",
+                "nl": "Wisselvallig, later regen"
+              }
+            },
+            {
+              "id": "S",
+              "title": {
+                "en": "Unsettled, rain at times",
+                "nl": "Wisselvallig, nu en dan regen"
+              }
+            },
+            {
+              "id": "T",
+              "title": {
+                "en": "Very unsettled, finer at times",
+                "nl": "Zeer wisselvallig, soms beter"
+              }
+            },
+            {
+              "id": "U",
+              "title": {
+                "en": "Rain at times, worse later",
+                "nl": "Nu en dan regen, later slechter"
+              }
+            },
+            {
+              "id": "V",
+              "title": {
+                "en": "Rain at times, becoming very unsettled",
+                "nl": "Nu en dan regen, wordt zeer wisselvallig"
+              }
+            },
+            {
+              "id": "W",
+              "title": {
+                "en": "Rain at frequent intervals",
+                "nl": "Vaak regen"
+              }
+            },
+            {
+              "id": "X",
+              "title": {
+                "en": "Very unsettled, rain",
+                "nl": "Zeer wisselvallig, regen"
+              }
+            },
+            {
+              "id": "Y",
+              "title": {
+                "en": "Stormy, possibly improving",
+                "nl": "Onstuimig, mogelijk beter"
+              }
+            },
+            {
+              "id": "Z",
+              "title": {
+                "en": "Stormy, much rain",
+                "nl": "Onstuimig, veel regen"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "set_update_mode",
+      "title": {
+        "en": "Turn OTA on/off",
+        "nl": "OTA aan/uit"
+      },
+      "titleFormatted": {
+        "en": "Turn OTA [[state]]",
+        "nl": "Zet OTA [[state]]"
+      },
+      "hint": {
+        "en": "On: the station stays awake at its next round so it can be updated over WiFi. Off: it goes back to sleep.",
+        "nl": "Aan: het station blijft bij de volgende ronde wakker, zodat je het via WiFi kunt updaten. Uit: het slaapt weer."
+      },
+      "args": [
+        {
+          "name": "state",
+          "type": "dropdown",
+          "title": {
+            "en": "State",
+            "nl": "Stand"
+          },
+          "values": [
+            {
+              "id": "on",
+              "title": {
+                "en": "on",
+                "nl": "aan"
+              }
+            },
+            {
+              "id": "off",
+              "title": {
+                "en": "off",
+                "nl": "uit"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

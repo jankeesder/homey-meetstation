@@ -1,0 +1,7 @@
+node_modules/
+.homeybuild/
+env.json
+*.tar.gz
+.DS_Store
+widgets/*/__assets__/
+docs/

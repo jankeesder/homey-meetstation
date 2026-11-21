@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- WiFi arcs -->
+  <path fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" d="M2.5 8.5a13.5 13.5 0 0 1 19 0M5.8 11.8a8.8 8.8 0 0 1 12.4 0"/>
+  <!-- Download arrow into a tray -->
+  <path fill="#000" d="M11 12h2v5.2l2.3-2.3 1.4 1.4L12 21l-4.7-4.7 1.4-1.4 2.3 2.3V12Z"/>
+  <rect x="5" y="21" width="14" height="2" rx="1" fill="#000"/>
+</svg>

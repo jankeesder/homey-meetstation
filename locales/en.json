@@ -1,0 +1,42 @@
+{
+  "device": {
+    "no_data_since": "No data since __time__"
+  },
+  "errors": {
+    "not_connected": "No connection to the MQTT broker. Check the app settings.",
+    "no_modus": "This station hasn't reported an update mode (yet)."
+  },
+  "settings": {
+    "title": "Meetstation",
+    "subtitle": "Connection to the MQTT broker that your stations publish to.",
+    "broker_legend": "MQTT broker",
+    "broker": "Broker address",
+    "port": "Port",
+    "username": "Username",
+    "password": "Password",
+    "save": "Save",
+    "saved": "Saved. The app reconnects.",
+    "status_legend": "Status",
+    "connected": "Connected",
+    "disconnected": "Not connected",
+    "stations": "Stations seen"
+  },
+  "forecast": {
+    "not_enough_data": "Not enough data yet"
+  },
+  "repair": {
+    "title": "Search sensors again",
+    "intro": "Sensors without a message for __hours__ hours while the station is still measuring are removed, with their Insights history. Their retained message on the broker is cleared too. Check Flows that use a removed or recreated value afterwards.",
+    "loading": "Checking…",
+    "remove_legend": "Remove",
+    "remove_none": "None: all sensors still report.",
+    "reorder_legend": "Order",
+    "reorder_none": "The order is already right.",
+    "reorder_explain": "Homey can only add values at the end. To restore the order these are created again; their current value stays, their Insights history is lost:",
+    "reorder_check": "Also restore the order",
+    "apply": "Apply",
+    "close": "Close",
+    "result": "Done: __removed__ removed, __reordered__ reordered.",
+    "not_cleared": "Not cleared on the broker (no connection): __topics__"
+  }
+}

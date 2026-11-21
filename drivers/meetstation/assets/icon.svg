@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 960">
+  <!-- Thermometer -->
+  <path fill="#000" fill-rule="evenodd" d="M330 190a90 90 0 0 1 180 0v370a150 150 0 1 1-180 0Zm60 0v400l-12 9a90 90 0 1 0 84 0l-12-9V190a30 30 0 0 0-60 0Z"/>
+  <circle cx="420" cy="690" r="62" fill="#000"/>
+  <rect x="402" y="380" width="36" height="300" rx="18" fill="#000"/>
+  <!-- Ticks -->
+  <rect x="540" y="230" width="90" height="34" rx="17" fill="#000"/>
+  <rect x="540" y="320" width="150" height="34" rx="17" fill="#000"/>
+  <rect x="540" y="410" width="90" height="34" rx="17" fill="#000"/>
+  <!-- Signal arcs -->
+  <path fill="none" stroke="#000" stroke-width="34" stroke-linecap="round" d="M640 560a110 110 0 0 1 110 110M640 470a200 200 0 0 1 200 200"/>
+</svg>

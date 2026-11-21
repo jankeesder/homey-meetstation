@@ -1,0 +1,21 @@
+{
+  "type": "boolean",
+  "title": {
+    "en": "OTA on/off",
+    "nl": "OTA aan/uit"
+  },
+  "getable": true,
+  "setable": true,
+  "insights": true,
+  "insightsTitleTrue": {
+    "en": "OTA on",
+    "nl": "OTA aan"
+  },
+  "insightsTitleFalse": {
+    "en": "OTA off",
+    "nl": "OTA uit"
+  },
+  "uiComponent": "toggle",
+  "uiQuickAction": false,
+  "icon": "/assets/update.svg"
+}
