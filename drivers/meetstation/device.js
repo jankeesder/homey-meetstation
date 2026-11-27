@@ -7,6 +7,7 @@ const {
 const caps = require('../../lib/capabilities');
 const battery = require('../../lib/battery');
 const forecast = require('../../lib/forecast');
+const { LatestQueue } = require('../../lib/latestqueue');
 
 // Store at most one pressure reading per this interval (OTA mode measures every 30 s).
 const MIN_HISTORY_STEP_MS = 55 * 1000;
@@ -19,11 +20,19 @@ const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 // Write the "last seen" times per sensor at most this often (they only matter at the scale of hours).
 const SEEN_SAVE_MS = 10 * 60 * 1000;
 
+// Write the station's last sign of life to the store at most this often (availability uses memory).
+const LIVE_SAVE_MS = 60 * 1000;
+
 class MeetstationDevice extends Homey.Device {
   async onInit() {
     this.naam = this.getData().naam;
     this.otaKnown = false; // true once we've seen <naam>/ota_mode on MQTT
-    this.queue = Promise.resolve(); // messages are handled one at a time (they can add capabilities)
+    // Messages are handled one at a time (they can add capabilities). Waiting messages are kept per
+    // topic, newest value only, so a flood can never pile up calls to Homey.
+    this.queue = new LatestQueue(
+      (key, { parsed, payload, retained }) => this.handleMessage(parsed, payload, retained),
+      (key, { payload }, err) => this.error(`Message on ${key} (${JSON.stringify(payload)}) failed:`, err.message || err),
+    );
 
     this.history = this.getStoreValue('pressureHistory') || [];
     this.recentVoltages = []; // last valid battery voltages, for the percentage (memory only)
@@ -51,14 +60,16 @@ class MeetstationDevice extends Homey.Device {
     const appLive = this.homey.app.getStationLastLive(this.naam);
     const storedLive = this.getStoreValue('lastLive');
     this.lastLive = Math.max(appLive || 0, storedLive || 0) || Date.now();
-    await this.setStoreValue('lastLive', this.lastLive).catch(this.error);
+    await this.saveLive();
 
-    // Fill values right away from the retained messages the app already received. A topic the
-    // device has no capability for yet (e.g. a light sensor added later) adds it here.
-    this.ready = true;
+    // Fill values right away from the retained messages the app already received (through the same
+    // queue as live messages, so never two at once). A topic the device has no capability for yet
+    // (e.g. a light sensor added later) adds it here.
     for (const { topic, payload } of this.homey.app.getStationMessages(this.naam)) {
-      await this.handleMessage(parseTopic(topic), payload, true).catch(this.error);
+      this.enqueue(parseTopic(topic), payload, true);
     }
+    this.ready = true;
+    await this.queue.run();
 
     await this.updateForecast(false);
     await this.updateFogAndFrost(false);
@@ -74,6 +85,16 @@ class MeetstationDevice extends Homey.Device {
 
   async onDeleted() {
     this.homey.clearInterval(this.checkTimer);
+  }
+
+  /**
+   * Sets a capability only when it exists and the value really changes (Insights and Flow triggers
+   * stay quiet, and an incoming value equal to the current one costs nothing). Returns true if set.
+   */
+  async setValue(capability, value) {
+    if (!this.hasCapability(capability) || this.getCapabilityValue(capability) === value) return false;
+    await this.setCapabilityValue(capability, value).catch((err) => this.error(`Setting ${capability} failed:`, err.message));
+    return true;
   }
 
   /** Capability value, or null when the device doesn't have the capability. */
@@ -109,7 +130,7 @@ class MeetstationDevice extends Homey.Device {
       await this.applyOptions(cap);
     }
     if (missing.includes('meetstation_updatemodus')) {
-      await this.setCapabilityValue('meetstation_updatemodus', false);
+      await this.setValue('meetstation_updatemodus', false);
       this.registerUpdateModeListener();
     }
     // Newly added derived capabilities get their value from what's already there.
@@ -128,11 +149,22 @@ class MeetstationDevice extends Homey.Device {
     await this.setStoreValue('capSeen', this.seen).catch(this.error);
   }
 
-  /** Called by the app for every MQTT message of this station. */
+  async saveLive() {
+    this.liveSavedAt = Date.now();
+    await this.setStoreValue('lastLive', this.lastLive).catch(this.error);
+  }
+
+  /** Called by the app for every MQTT message of this station (after the app's rate limit). */
   onMqttMessage(parsed, payload, retained) {
-    const run = this.queue.then(() => this.handleMessage(parsed, payload, retained));
-    this.queue = run.catch(() => {});
-    return run;
+    this.enqueue(parsed, payload, retained);
+    this.queue.run().catch(this.error);
+  }
+
+  /** Keeps only the newest waiting message per topic; a live message stays live. */
+  enqueue(parsed, payload, retained) {
+    if (!parsed) return;
+    this.queue.put(parsed.capability || parsed.kind, { parsed, payload, retained },
+      (waiting, item) => ({ ...item, retained: item.retained && waiting.retained }));
   }
 
   async handleMessage(parsed, payload, retained) {
@@ -140,8 +172,8 @@ class MeetstationDevice extends Homey.Device {
 
     if (!retained && parsed.kind !== 'ota') {
       this.lastLive = Date.now();
-      this.setStoreValue('lastLive', this.lastLive).catch(this.error);
-      if (!this.getAvailable()) await this.setAvailable();
+      if (this.lastLive - this.liveSavedAt > LIVE_SAVE_MS) await this.saveLive();
+      if (!this.getAvailable()) await this.setAvailable().catch(this.error);
     }
 
     // A topic that comes in means the sensor is there, even if its first value is nan.
@@ -153,7 +185,7 @@ class MeetstationDevice extends Homey.Device {
     if (parsed.kind === 'sensor') {
       const value = parseNumber(payload);
       if (value === null) return; // nan: sensor failed, ignore
-      await this.setCapabilityValue(parsed.capability, value);
+      await this.setValue(parsed.capability, value);
       if (parsed.capability === 'measure_voltage') await this.updateBatteryPercent(value);
 
       if (parsed.capability === 'measure_pressure' && !retained) {
@@ -168,7 +200,7 @@ class MeetstationDevice extends Homey.Device {
 
     if (parsed.kind === 'binary') {
       const on = parseOnOff(payload);
-      if (on !== null) await this.setCapabilityValue(parsed.capability, on);
+      if (on !== null) await this.setValue(parsed.capability, on);
       return;
     }
 
@@ -176,14 +208,12 @@ class MeetstationDevice extends Homey.Device {
       const modus = String(payload).trim();
       if (!modus) return;
       const previous = this.getCapabilityValue('meetstation_modus');
-      if (modus !== previous) {
-        await this.setCapabilityValue('meetstation_modus', modus);
-        if (previous !== null) {
-          await this.driver.modusChangedTrigger.trigger(this, { modus }).catch(this.error);
-        }
+      if (await this.setValue('meetstation_modus', modus) && previous !== null) {
+        await this.driver.modusChangedTrigger.trigger(this, { modus }).catch(this.error);
       }
-      // No ota_mode published yet: derive the update mode from the modus text.
-      if (!this.otaKnown) await this.setCapabilityValue('meetstation_updatemodus', isOtaModus(modus));
+      // No ota_mode published yet: derive the update mode from the modus text (only shown, never
+      // published: the app publishes ota_mode only when the user or a Flow changes it).
+      if (!this.otaKnown) await this.setValue('meetstation_updatemodus', isOtaModus(modus));
       await this.checkAvailability();
       return;
     }
@@ -192,7 +222,8 @@ class MeetstationDevice extends Homey.Device {
       const on = parseOnOff(payload);
       if (on === null) return;
       this.otaKnown = true;
-      if (this.hasCapability('meetstation_updatemodus')) await this.setCapabilityValue('meetstation_updatemodus', on);
+      // Only shown; publishing happens in the capability listener (user / Flow), so no echo.
+      await this.setValue('meetstation_updatemodus', on);
     }
   }
 
@@ -222,9 +253,9 @@ class MeetstationDevice extends Homey.Device {
     const previousText = this.getCapabilityValue('meetstation_voorspelling');
 
     if (change === null) {
-      await this.setCapabilityValue('meetstation_drukverandering', null);
-      await this.setCapabilityValue('meetstation_voorspelling', this.homey.__('forecast.not_enough_data'));
-      await this.setStoreValue('forecastLetter', null).catch(this.error);
+      await this.setValue('meetstation_drukverandering', null);
+      await this.setValue('meetstation_voorspelling', this.homey.__('forecast.not_enough_data'));
+      if (this.getStoreValue('forecastLetter') !== null) await this.setStoreValue('forecastLetter', null).catch(this.error);
       return;
     }
 
@@ -232,9 +263,9 @@ class MeetstationDevice extends Homey.Device {
     const letter = forecast.zambrettiLetter(latest.p, trend, this.currentMonth());
     const text = forecast.forecastText(letter, this.homey.i18n.getLanguage());
 
-    await this.setCapabilityValue('meetstation_drukverandering', change);
-    await this.setCapabilityValue('meetstation_voorspelling', text);
-    await this.setStoreValue('forecastLetter', letter).catch(this.error);
+    await this.setValue('meetstation_drukverandering', change);
+    await this.setValue('meetstation_voorspelling', text);
+    if (this.getStoreValue('forecastLetter') !== letter) await this.setStoreValue('forecastLetter', letter).catch(this.error);
 
     if (live && previousText !== null && text !== previousText) {
       await this.driver.voorspellingChangedTrigger.trigger(this, { tekst: text }).catch(this.error);
@@ -264,8 +295,7 @@ class MeetstationDevice extends Homey.Device {
 
   async setAlarm(capability, value, trigger) {
     const previous = this.getCapabilityValue(capability);
-    if (previous === value) return;
-    await this.setCapabilityValue(capability, value);
+    if (!await this.setValue(capability, value)) return;
     if (trigger && value && previous === false) await trigger.trigger(this, {}).catch(this.error);
   }
 
@@ -277,18 +307,16 @@ class MeetstationDevice extends Homey.Device {
   async updateBatteryPercent(voltage) {
     this.recentVoltages = battery.addVoltage(this.recentVoltages, voltage);
     const percent = battery.voltageToPercent(battery.average(this.recentVoltages));
-    if (percent !== null && this.hasCapability('measure_battery')) {
-      await this.setCapabilityValue('measure_battery', percent);
-    }
+    if (percent !== null) await this.setValue('measure_battery', percent);
   }
 
   async checkAvailability() {
     const timeout = silenceTimeoutMs(this.value('meetstation_modus'));
     const silent = Date.now() - this.lastLive > timeout;
     if (silent && this.getAvailable()) {
-      await this.setUnavailable(this.homey.__('device.no_data_since', { time: this.formatTime(this.lastLive) }));
+      await this.setUnavailable(this.homey.__('device.no_data_since', { time: this.formatTime(this.lastLive) })).catch(this.error);
     } else if (!silent && !this.getAvailable()) {
-      await this.setAvailable();
+      await this.setAvailable().catch(this.error);
     }
   }
 
@@ -303,7 +331,7 @@ class MeetstationDevice extends Homey.Device {
   async setUpdateMode(on) {
     if (!this.hasCapability('meetstation_updatemodus')) throw new Error(this.homey.__('errors.no_modus'));
     await this.homey.app.publishOtaMode(this.naam, on);
-    await this.setCapabilityValue('meetstation_updatemodus', on);
+    await this.setValue('meetstation_updatemodus', on);
   }
 
   isUpdateModeOn() {

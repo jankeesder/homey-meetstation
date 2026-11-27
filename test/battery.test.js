@@ -36,3 +36,15 @@ describe('gemiddelde van de laatste 3', () => {
     assert.equal(b.average([]), null);
   });
 });
+
+describe('charging (meetstation-1 with solar panel)', () => {
+  it('stays at 100 % above 4.20 V, nan gives nothing, keeps 3 values', () => {
+    for (const v of [4.2, 4.21, 4.25, 4.35, 5]) assert.equal(b.voltageToPercent(v), 100);
+    assert.equal(b.voltageToPercent(b.average(b.addVoltage(b.addVoltage(b.addVoltage([], 4.25), 4.23), 4.22))), 100);
+    assert.equal(b.voltageToPercent(NaN), null);
+    assert.equal(b.voltageToPercent(3.0), 0);
+    let recent = [];
+    for (let i = 0; i < 1000; i += 1) recent = b.addVoltage(recent, 4.1);
+    assert.equal(recent.length, 3);
+  });
+});

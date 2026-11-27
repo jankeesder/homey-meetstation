@@ -1,4 +1,8 @@
 {
+  "1.3.2": {
+    "en": "Fix: the app no longer runs out of memory when a station floods MQTT (e.g. a flapping charging input): at most 50 messages per minute per station, newest value per topic, values only written when they change. Fix: devices no longer stop updating after an app restart. Reconnects to the broker every 5 s and logs every connection change. Icons render correctly in the mobile app.",
+    "nl": "Opgelost: de app loopt niet meer vol als een station MQTT overspoelt (bijv. een klapperende Laden-ingang): hooguit 50 berichten per minuut per station, nieuwste waarde per topic, waarden alleen schrijven als ze veranderen. Opgelost: apparaten blijven na een herstart van de app niet meer stilstaan. Maakt elke 5 s opnieuw verbinding met de broker en logt elke verbindingswijziging. Iconen kloppen nu ook in de mobiele app."
+  },
   "1.3.0": {
     "en": "Battery percentage (estimated from the battery voltage of the 18650 cell). The battery alarm and its settings are replaced by the percentage, as Homey does not allow both.",
     "nl": "Accupercentage (geschat uit de accuspanning van de 18650-cel). Het accu-alarm en de instellingen daarvan zijn vervangen door het percentage, omdat Homey niet beide toestaat."

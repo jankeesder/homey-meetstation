@@ -93,6 +93,44 @@ Doe dat vóór Sensoren opnieuw zoeken, of laat het herstellen het doen.
 - **OTA aan/uit** (schakelaar, of de Flowkaart "Zet OTA aan/uit") publiceert `ON`/`OFF` retained met QoS 1 op `<naam>/ota_mode`. Het station leest dat bij de volgende ronde. Daarna meldt de Update modus `OTA (30 s)` en is het station bereikbaar op `<naam>.local`.
 - **Oudere apparaten:** een apparaat dat met een oudere versie is toegevoegd, houdt zijn waarden. Ontbrekende waarden komen erbij zodra hun topic binnenkomt. Je hoeft het niet opnieuw toe te voegen.
 
+## Vangnet tegen te veel berichten (sinds 1.3.2)
+
+**Wat er op 27 november 2026 misging.** meetstation-1 kreeg een zonnepaneel. Bij weinig licht (±300 lx, paneel ±4,4 V, accu ±4,1 V) zit de laadchip op de grens. De Laden-ingang (CHRG) klappert dan tussen aan en uit. ESPHome publiceert elke wissel, ongefilterd en retained. Zo kwamen er ongeveer 1000 berichten per seconde op `meetstation-1/binary_sensor/laden/state`. Dat is gemeten op de broker, met de app uitgeschakeld: 55 724 × `ON` en 55 723 × `OFF` in ongeveer een minuut.
+
+App 1.3.0 deed voor elk bericht twee aanroepen naar Homey: de waarde zetten en "laatst gezien" opslaan. Die stonden in een wachtrij die nooit leeg raakte. Het geheugen liep vol (`FatalProcessOutOfMemory`), de app crashte en herstartte, en ook de MQTT-server-app en de rest van Homey werden traag. Er was geen MQTT-echo: de app publiceert `ota_mode` alleen als jij of een Flow de OTA-schakelaar omzet, nooit als reactie op een binnenkomend bericht.
+
+**Wat de app nu doet:**
+
+- **Hooguit 50 berichten per minuut per station.** Stuurt een station er meer, dan logt de app één waarschuwing. De rest van die minuut gaat alleen in het geheugen. Aan het eind van de minuut verwerkt de app per topic één keer de nieuwste waarde. Een klapperende sensor kost zo hooguit ±60 verwerkingen per minuut, en de andere waarden lopen hooguit een minuut achter.
+- **Eén verwerking tegelijk per station.** Wachtende berichten worden per topic samengevoegd: alleen de nieuwste waarde blijft staan. De wachtrij is daardoor nooit langer dan het aantal sensoren.
+- **Alleen echte wijzigingen.** De app zet een waarde alleen als die anders is dan de huidige. Hetzelfde geldt voor de voorspelling, het accupercentage, mist en gladheid. "Laatst gezien" slaat de app hooguit één keer per minuut op.
+- **Fouten per bericht worden afgevangen.** Een vreemde waarde laat de app niet meer vallen; hij komt in het log.
+- `<naam>/debug` en `<naam>/switch/...` verwerkt de app niet: hij abonneert zich er niet op.
+
+**Wat er daarna nog misging (15:40–15:59 UTC) en wat 1.3.2 ook verandert.** Na een herinstallatie om 15:40 verwerkte de app 19 minuten lang niets. De stations stuurden wel; Homey zette ze na 15 minuten op "niet beschikbaar". Oorzaak: een fout in de nieuwe wachtrij. Startte een apparaat terwijl de app nog geen MQTT-berichten had (verbinding nog niet klaar), dan bleef de wachtrij als "bezig" staan en verwerkte hij daarna niets meer, tot een herstart. Bij de installatie van 14:59 ging het goed, omdat de cache dankzij het klapperende station toen nooit leeg was. De wachtrij staat nu los in `lib/latestqueue.js`, met tests voor precies dit geval.
+
+**Verbinding met de broker:**
+
+- Valt de verbinding weg, of lukt de eerste poging niet, dan probeert de app het elke **5 s** opnieuw.
+- Bij **elke** verbinding abonneert de app zich opnieuw. De broker stuurt dan de retained waarden opnieuw, zodat de apparaten bijkomen zonder dat de app opnieuw hoeft te starten.
+- Elke verbindingswijziging komt in het log: `connected`, `subscribed`, `offline`, `closed`, `reconnecting`, `error` (bijv. `ECONNREFUSED`).
+- Een apparaat wordt pas "niet beschikbaar" na 3 gemiste rondes: bij Normaal 15 min, bij Accu vol 3 min, bij Accu laag 45 min. Bij OTA en een onbekende modus is dat 45 min.
+- Getest door een test-broker 60 s te stoppen terwijl de app draait. Ook getest met een app die start terwijl de broker uit staat. In beide gevallen kwam de volgende ronde binnen zonder herstart.
+
+**CPU-waarschuwingen bij de MQTT-server-app.** Die kwamen van het station zelf in de OTA-modus: elke 30 s alle waarden plus de hele debug-log op `<naam>/debug`. Ze stopten zodra OTA uit ging. Laat OTA dus niet langer aan staan dan nodig.
+
+**Advies voor de firmware.** Het klapperen zelf lost de app niet op. Het blijft de broker en WiFi belasten, en de accu van het station. Zet in ESPHome een filter op de Laden-binary_sensor, bijvoorbeeld:
+
+```yaml
+binary_sensor:
+  - platform: gpio
+    name: laden
+    filters:
+      - delayed_on_off: 10s
+```
+
+Of geef de CHRG-ingang een pull-up (de TP4056 heeft een open-drain-uitgang).
+
 ## Accupercentage
 
 De stations sturen alleen de accuspanning. De app rekent die om naar een percentage (`measure_battery`, met Insights). Elk station heeft één Li-ion-cel (18650). Tussen deze punten rekent de app lineair; het resultaat is afgerond op hele procenten en begrensd op 0–100:
