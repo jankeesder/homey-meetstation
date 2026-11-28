@@ -2,7 +2,7 @@
 
 const Homey = require('homey');
 const {
-  parseTopic, topicForCapability, parseNumber, parseOnOff, isOtaModus, silenceTimeoutMs,
+  parseTopic, topicForCapability, parseNumber, parseOnOff, isOtaModus, silenceTimeoutMs, isSilent,
 } = require('../../lib/meetstation');
 const caps = require('../../lib/capabilities');
 const battery = require('../../lib/battery');
@@ -13,6 +13,9 @@ const { LatestQueue } = require('../../lib/latestqueue');
 const MIN_HISTORY_STEP_MS = 55 * 1000;
 
 const CHECK_INTERVAL_MS = 30 * 1000;
+
+// Report a message whose handling (calls to Homey) takes longer than this; the queue keeps waiting.
+const SLOW_MESSAGE_MS = 30 * 1000;
 
 // "Sensoren opnieuw zoeken" removes sensors without a message for this long.
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -32,7 +35,16 @@ class MeetstationDevice extends Homey.Device {
     this.queue = new LatestQueue(
       (key, { parsed, payload, retained }) => this.handleMessage(parsed, payload, retained),
       (key, { payload }, err) => this.error(`Message on ${key} (${JSON.stringify(payload)}) failed:`, err.message || err),
+      {
+        ms: SLOW_MESSAGE_MS,
+        onSlow: (key, { payload }, ms) => this.error(`Handling ${key} (${JSON.stringify(payload)}) takes longer than ${ms / 1000} s;`
+          + ` ${this.queue.size} message(s) waiting`),
+        setTimeout: (fn, ms) => this.homey.setTimeout(fn, ms),
+        clearTimeout: (t) => this.homey.clearTimeout(t),
+      },
     );
+    this.lastModus = null; // { text, at, live }: the last modus message, for the availability log
+    this.lastLiveTopic = null;
 
     this.history = this.getStoreValue('pressureHistory') || [];
     this.recentVoltages = []; // last valid battery voltages, for the percentage (memory only)
@@ -154,6 +166,11 @@ class MeetstationDevice extends Homey.Device {
     await this.setStoreValue('lastLive', this.lastLive).catch(this.error);
   }
 
+  /** For the app's status line. */
+  getQueueStatus() {
+    return { waiting: this.queue.size, busy: Boolean(this.queue.working), lastLive: this.lastLive, available: this.getAvailable() };
+  }
+
   /** Called by the app for every MQTT message of this station (after the app's rate limit). */
   onMqttMessage(parsed, payload, retained) {
     this.enqueue(parsed, payload, retained);
@@ -171,9 +188,11 @@ class MeetstationDevice extends Homey.Device {
     if (!parsed) return;
 
     if (!retained && parsed.kind !== 'ota') {
+      const silentSince = this.lastLive;
       this.lastLive = Date.now();
+      this.lastLiveTopic = parsed.capability || parsed.kind;
       if (this.lastLive - this.liveSavedAt > LIVE_SAVE_MS) await this.saveLive();
-      if (!this.getAvailable()) await this.setAvailable().catch(this.error);
+      if (!this.getAvailable()) await this.markAvailable(silentSince);
     }
 
     // A topic that comes in means the sensor is there, even if its first value is nan.
@@ -207,6 +226,7 @@ class MeetstationDevice extends Homey.Device {
     if (parsed.kind === 'modus') {
       const modus = String(payload).trim();
       if (!modus) return;
+      this.lastModus = { text: modus, at: Date.now(), live: !retained };
       const previous = this.getCapabilityValue('meetstation_modus');
       if (await this.setValue('meetstation_modus', modus) && previous !== null) {
         await this.driver.modusChangedTrigger.trigger(this, { modus }).catch(this.error);
@@ -310,14 +330,43 @@ class MeetstationDevice extends Homey.Device {
     if (percent !== null) await this.setValue('measure_battery', percent);
   }
 
+  /**
+   * Unavailable after 3 x the interval of the last known modus, at least 15 minutes. Every change is
+   * logged with the last message and the modus the decision was based on.
+   */
   async checkAvailability() {
-    const timeout = silenceTimeoutMs(this.value('meetstation_modus'));
-    const silent = Date.now() - this.lastLive > timeout;
-    if (silent && this.getAvailable()) {
+    const modus = this.value('meetstation_modus');
+    const now = Date.now();
+    if (isSilent(this.lastLive, now, modus)) {
+      if (!this.getAvailable()) return;
+      this.log(`Unavailable: last message ${this.formatClock(this.lastLive)} (${this.lastLiveTopic || 'before restart'}, `
+        + `${this.minutesAgo(this.lastLive, now)} min ago), modus "${modus}" ${this.describeLastModus()}, `
+        + `limit ${silenceTimeoutMs(modus) / 60000} min, ${this.queue.size} message(s) waiting`);
       await this.setUnavailable(this.homey.__('device.no_data_since', { time: this.formatTime(this.lastLive) })).catch(this.error);
-    } else if (!silent && !this.getAvailable()) {
-      await this.setAvailable().catch(this.error);
+    } else if (!this.getAvailable()) {
+      await this.markAvailable(null);
     }
+  }
+
+  async markAvailable(silentSince) {
+    const silence = silentSince ? `, silent ${this.minutesAgo(silentSince, Date.now())} min since ${this.formatClock(silentSince)}` : '';
+    this.log(`Available again: message on ${this.lastLiveTopic || '?'}${silence}, `
+      + `modus "${this.value('meetstation_modus')}" ${this.describeLastModus()}`);
+    await this.setAvailable().catch(this.error);
+  }
+
+  describeLastModus() {
+    if (!this.lastModus) return '(no modus message since app start)';
+    return `(last modus message ${this.formatClock(this.lastModus.at)}${this.lastModus.live ? '' : ', retained'}: "${this.lastModus.text}")`;
+  }
+
+  minutesAgo(ms, now) {
+    return Math.round((now - ms) / 6000) / 10;
+  }
+
+  /** HH:MM:SS in Homey's time zone, for the log. */
+  formatClock(ms) {
+    return new Date(ms).toLocaleTimeString('nl-NL', { timeZone: this.homey.clock.getTimezone(), hour12: false });
   }
 
   formatTime(ms) {

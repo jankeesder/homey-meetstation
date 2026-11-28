@@ -53,3 +53,23 @@ describe('LatestQueue', () => {
     assert.deepEqual(seen, [1, 2]);
   });
 });
+
+describe('LatestQueue slow handler', () => {
+  it('reports a handler that takes too long, once, and keeps going', async () => {
+    const slow = [];
+    let release;
+    const q = new LatestQueue(
+      (k) => (k === 'hang' ? new Promise((r) => { release = r; }) : Promise.resolve()),
+      () => {},
+      { ms: 20, onSlow: (k) => slow.push(k) },
+    );
+    q.put('hang', 1); q.put('next', 2);
+    const done = q.run();
+    await new Promise((r) => setTimeout(r, 60));
+    assert.deepEqual(slow, ['hang']);
+    release();
+    await done;
+    assert.equal(q.size, 0);
+    assert.deepEqual(slow, ['hang']);
+  });
+});

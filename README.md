@@ -89,7 +89,7 @@ Doe dat vóór Sensoren opnieuw zoeken, of laat het herstellen het doen.
 
 - **Dauwpunt:** komt van het station (`<naam>/sensor/dauwpunt/state`). De app rekent het niet meer zelf uit.
 - **Accu (%):** zie "Accupercentage" hieronder.
-- **Beschikbaarheid:** komt er 3 × de meetinterval niets binnen, dan wordt het apparaat "niet beschikbaar" ("Geen gegevens sinds …"). De interval komt uit de Update modus (`Normaal (5 min)`, `Accu vol (1 min)`, `Accu laag (15 min)`; onbekend of `OTA (30 s)` = 15 min).
+- **Beschikbaarheid:** komt er 3 × de meetinterval niets binnen, maar **minstens 15 minuten**, dan wordt het apparaat "niet beschikbaar" ("Geen gegevens sinds …"). De interval komt uit de laatst bekende Update modus (`Normaal (5 min)`, `Accu vol (1 min)`, `Accu laag (15 min)`; onbekend of `OTA (30 s)` = 15 min). Zie "Beschikbaarheid (sinds 1.3.3)" hieronder.
 - **OTA aan/uit** (schakelaar, of de Flowkaart "Zet OTA aan/uit") publiceert `ON`/`OFF` retained met QoS 1 op `<naam>/ota_mode`. Het station leest dat bij de volgende ronde. Daarna meldt de Update modus `OTA (30 s)` en is het station bereikbaar op `<naam>.local`.
 - **Oudere apparaten:** een apparaat dat met een oudere versie is toegevoegd, houdt zijn waarden. Ontbrekende waarden komen erbij zodra hun topic binnenkomt. Je hoeft het niet opnieuw toe te voegen.
 
@@ -114,7 +114,7 @@ App 1.3.0 deed voor elk bericht twee aanroepen naar Homey: de waarde zetten en "
 - Valt de verbinding weg, of lukt de eerste poging niet, dan probeert de app het elke **5 s** opnieuw.
 - Bij **elke** verbinding abonneert de app zich opnieuw. De broker stuurt dan de retained waarden opnieuw, zodat de apparaten bijkomen zonder dat de app opnieuw hoeft te starten.
 - Elke verbindingswijziging komt in het log: `connected`, `subscribed`, `offline`, `closed`, `reconnecting`, `error` (bijv. `ECONNREFUSED`).
-- Een apparaat wordt pas "niet beschikbaar" na 3 gemiste rondes: bij Normaal 15 min, bij Accu vol 3 min, bij Accu laag 45 min. Bij OTA en een onbekende modus is dat 45 min.
+- Een apparaat wordt pas "niet beschikbaar" na 3 gemiste rondes. Sinds 1.3.3 is dat minstens 15 minuten, zie hieronder.
 - Getest door een test-broker 60 s te stoppen terwijl de app draait. Ook getest met een app die start terwijl de broker uit staat. In beide gevallen kwam de volgende ronde binnen zonder herstart.
 
 **CPU-waarschuwingen bij de MQTT-server-app.** Die kwamen van het station zelf in de OTA-modus: elke 30 s alle waarden plus de hele debug-log op `<naam>/debug`. Ze stopten zodra OTA uit ging. Laat OTA dus niet langer aan staan dan nodig.
@@ -130,6 +130,28 @@ binary_sensor:
 ```
 
 Of geef de CHRG-ingang een pull-up (de TP4056 heeft een open-drain-uitgang).
+
+## Beschikbaarheid (sinds 1.3.3)
+
+**Wat er op 28 november 2026 misging.** Rond 09:12–09:17 UTC stond meetstation-1 in Homey op "niet beschikbaar", terwijl het station gewoon werkte. De ESP-log van 07:28–09:19 UTC laat zien dat **elke ronde verbonden was**: er waren geen mislukte rondes. Het station stond in "Accu vol (1 min)" en sliep om de 13–20 minuten na één ronde met "Normaal (5 min)" 5 minuten. De melding viel in zo'n gewone slaap van 5 minuten: na de ronde van 09:12:20 UTC (4,04 V, "Normaal (5 min)") tot de volgende ronde om 09:17:26. De app rekende toen nog met 3 × de interval, en in de 1-minuutstand is dat maar 3 minuten. Het apparaat ging dus in dat gat op niet beschikbaar. Dat kan alleen als de modus van die ronde de app niet of te laat bereikte, of als de controle nog een oude modus ("Accu vol (1 min)") gebruikte. Welke van de twee het was, is niet meer na te gaan: 1.3.2 logde daar niets over.
+
+**Wat 1.3.3 verandert:**
+
+| Modus | Grens tot 1.3.2 | Grens sinds 1.3.3 |
+|---|---|---|
+| Accu vol (1 min) | 3 min | 15 min |
+| Normaal (5 min) | 15 min | 15 min |
+| Accu laag (15 min) | 45 min | 45 min |
+| OTA (30 s) / onbekend | 45 min | 45 min |
+
+- **Grens = 3 × de interval, maar nooit korter dan 15 minuten.** Een slaap van 5 minuten valt daar altijd binnen, ook als de app nog de oude modus "Accu vol (1 min)" kent, of als een ronde geen modusbericht stuurt. Er is een test voor precies dat geval: laatste modus "Accu vol (1 min)", een ronde met alleen sensorwaarden, daarna 5 minuten stilte. Het apparaat blijft beschikbaar (tot 15 minuten).
+- **Eén logregel bij elke wissel**, met de tijd van het laatste bericht, de modus waarmee de app rekende, het laatste modusbericht (tijd, live of retained) en de grens. Bijvoorbeeld:
+  - `Unavailable: last message 09:12:21 (meetstation_modus, 15.2 min ago), modus "Normaal (5 min)" (last modus message 09:12:21: "Normaal (5 min)"), limit 15 min, 0 message(s) waiting`
+  - `Available again: message on measure_temperature, silent 16 min since 09:12:21, modus "Accu vol (1 min)" (last modus message ...)`
+
+  Kwam een modus te laat of helemaal niet, dan is dat de volgende keer aan het laatste modusbericht te zien.
+- **Elke 15 minuten een statusregel per station:** het aantal ontvangen berichten (live en tegengehouden), het laatste live bericht, de modus op de broker, en van het apparaat het laatste live bericht, de wachtrij en of het beschikbaar is. Zo is te zien of de app niets ontving, of wel ontving maar niet verwerkte.
+- **Waarschuwing bij een trage aanroep:** duurt de verwerking van één bericht (de aanroepen naar Homey) langer dan 30 s, dan komt er één regel in het log. De wachtrij blijft wachten en gaat daarna gewoon verder.
 
 ## Accupercentage
 

@@ -9,6 +9,7 @@ const DEFAULTS = { broker: '10.0.4.99', port: 1883, username: '', password: '' }
 const SETTING_KEYS = Object.keys(DEFAULTS);
 const SUBSCRIPTIONS = ['+/modus', '+/ota_mode', '+/sensor/+/state', '+/binary_sensor/+/state'];
 const RECONNECT_MS = 5000; // fixed wait between connection attempts (also when the first one fails)
+const STATUS_LOG_MS = 15 * 60 * 1000; // one status line per station in the log
 
 /**
  * One MQTT connection for the whole app. Keeps the last message per topic per station
@@ -31,11 +32,13 @@ class MeetstationApp extends Homey.App {
     });
 
     this.connect();
+    this.statusTimer = this.homey.setInterval(() => this.logStatus(), STATUS_LOG_MS);
     this.log('Meetstation app initialized');
   }
 
   async onUninit() {
     this.disconnect();
+    this.homey.clearInterval(this.statusTimer);
     for (const station of this.stations.values()) this.homey.clearTimeout(station.flushTimer);
   }
 
@@ -125,10 +128,15 @@ class MeetstationApp extends Homey.App {
 
     let station = this.stations.get(parsed.station);
     if (!station) {
-      station = { topics: new Map(), lastLive: null, limiter: createLimiter(), held: new Map(), flushTimer: null };
+      station = {
+        topics: new Map(), lastLive: null, limiter: createLimiter(), held: new Map(), flushTimer: null,
+        counts: { received: 0, live: 0, held: 0 }, // since the last status line
+      };
       this.stations.set(parsed.station, station);
     }
     station.topics.set(topic, payload);
+    station.counts.received += 1;
+    if (!retained) station.counts.live += 1;
     // Our own ota_mode publish is no sign of life from the station.
     if (!retained && parsed.kind !== 'ota') station.lastLive = Date.now();
 
@@ -136,6 +144,7 @@ class MeetstationApp extends Homey.App {
     // pass on only the newest value per topic when the minute ends.
     const { allowed, firstBlocked, windowEndsAt } = station.limiter.hit(Date.now());
     if (!allowed) {
+      station.counts.held += 1;
       station.held.set(topic, retained && station.held.get(topic) !== false);
       if (firstBlocked) {
         this.error(`${parsed.station} sends more than ${LIMIT} messages per minute (last: ${topic}); `
@@ -149,6 +158,28 @@ class MeetstationApp extends Homey.App {
       return;
     }
     this.dispatch(parsed, payload, retained);
+  }
+
+  /**
+   * One line per station: what came in since the last line and how the device is doing. Shows the
+   * difference between "the app received nothing" and "the app received messages but did not process them".
+   */
+  logStatus() {
+    const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString('nl-NL', { timeZone: this.homey.clock.getTimezone(), hour12: false }) : '-');
+    let devices = [];
+    try { devices = this.homey.drivers.getDriver('meetstation').getDevices(); } catch (err) { /* driver not ready */ }
+    this.log(`Status: MQTT ${this.isConnected() ? 'connected' : 'NOT connected'}`);
+    for (const [naam, station] of this.stations) {
+      const { received, live, held } = station.counts;
+      const device = devices.find((d) => d.getData().naam === naam);
+      const dev = device && device.getQueueStatus ? device.getQueueStatus() : null;
+      const modus = station.topics.get(`${naam}/modus`);
+      this.log(`Status ${naam}: ${received} messages in ${STATUS_LOG_MS / 60000} min (${live} live, ${held} held back), `
+        + `last live ${clock(station.lastLive)}, modus "${modus || '-'}"`
+        + (dev ? `; device: last live ${clock(dev.lastLive)}, ${dev.waiting} waiting${dev.busy ? ', busy' : ''}, `
+          + `${dev.available ? 'available' : 'UNAVAILABLE'}` : '; no device'));
+      station.counts = { received: 0, live: 0, held: 0 };
+    }
   }
 
   /** Passes the newest value of every held-back topic of a station on, once. */
