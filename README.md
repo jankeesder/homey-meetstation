@@ -11,7 +11,8 @@ homey select            # kies "Thuis" (staat al goed)
 homey app install
 ```
 
-`npm test` draait de unit-tests van `lib/meetstation.js`, `lib/capabilities.js` en `lib/forecast.js`.
+- `npm test` draait de unit-tests van `lib/` en, sinds 1.3.4, ook van `app.js`, `driver.js` en `device.js` op een nep-Homey (`test/helpers/fake-homey.js`) met een nepklok. Daarmee is onder andere getest dat een station na een ronde met "Normaal (5 min)" beschikbaar blijft.
+- `npm run test:outage` (ongeveer 1,5 minuut) draait `test/outage.js`: de app met de echte mqtt.js-client en een gesimuleerd station op een kleine lokale test-broker (`test/helpers/broker.js`). Het zet een ongeldige poort, legt de broker 1 minuut stil en daarna nog even kort, en controleert de wachttijden, het log en de beschikbaarheid. Je eigen broker wordt niet aangeraakt.
 
 ## Instellingen
 
@@ -19,11 +20,14 @@ Homey → Instellingen → Apps → Meetstation → Configureren:
 
 | Veld | Standaard |
 |---|---|
-| Broker-adres | 10.0.4.99 |
+| Broker-adres | geen (sinds 1.3.4), bijv. `10.0.4.99` |
 | Poort | 1883 |
 | Gebruikersnaam / wachtwoord | uit de app MQTT Server |
 
-Na **Opslaan** maakt de app opnieuw verbinding. Onder **Status** zie je of hij verbonden is en welke stations hij ziet.
+Na **Opslaan** maakt de app opnieuw verbinding. Onder **Status** zie je of hij verbonden is, welke stations hij ziet, en anders waarom niet.
+
+- **Geen ingebouwd adres meer (sinds 1.3.4).** Een nieuwe installatie verbindt pas als er een broker-adres is ingevuld; koppelen meldt dat ook. Een installatie die al een oudere versie draaide, houdt het adres waarmee hij verbond, ook als dat alleen het vroegere ingebouwde `10.0.4.99` was: 1.3.4 slaat het bij de eerste start op als instelling (`settingsVersion` 2).
+- **Controle:** de poort moet een heel getal van 1 tot en met 65535 zijn. `mqtt://` voor het adres en `adres:poort` mogen; de app haalt ze zelf uit elkaar.
 
 ## Een station toevoegen
 
@@ -89,8 +93,8 @@ Doe dat vóór Sensoren opnieuw zoeken, of laat het herstellen het doen.
 
 - **Dauwpunt:** komt van het station (`<naam>/sensor/dauwpunt/state`). De app rekent het niet meer zelf uit.
 - **Accu (%):** zie "Accupercentage" hieronder.
-- **Beschikbaarheid:** komt er 3 × de meetinterval niets binnen, maar **minstens 15 minuten**, dan wordt het apparaat "niet beschikbaar" ("Geen gegevens sinds …"). De interval komt uit de laatst bekende Update modus (`Normaal (5 min)`, `Accu vol (1 min)`, `Accu laag (15 min)`; onbekend of `OTA (30 s)` = 15 min). Zie "Beschikbaarheid (sinds 1.3.3)" hieronder.
-- **OTA aan/uit** (schakelaar, of de Flowkaart "Zet OTA aan/uit") publiceert `ON`/`OFF` retained met QoS 1 op `<naam>/ota_mode`. Het station leest dat bij de volgende ronde. Daarna meldt de Update modus `OTA (30 s)` en is het station bereikbaar op `<naam>.local`.
+- **Beschikbaarheid:** komt er 3 × de meetinterval niets binnen, maar **minstens 15 minuten**, dan wordt het apparaat "niet beschikbaar" ("Geen gegevens sinds …", of sinds 1.3.4 "Geen verbinding met de MQTT-broker (laatste gegevens …)" als de app de broker niet bereikt). De interval komt uit de laatst bekende Update modus (`Normaal (5 min)`, `Accu vol (1 min)`, `Accu laag (15 min)`; onbekend of `OTA (30 s)` = 15 min). Zie "Beschikbaarheid (sinds 1.3.3)" hieronder.
+- **OTA aan/uit** (schakelaar, of de Flowkaart "Zet OTA aan/uit") publiceert `ON`/`OFF` retained met QoS 1 op `<naam>/ota_mode`. Bevestigt de broker dat niet binnen 10 s, dan meldt de schakelaar of de Flow een fout (sinds 1.3.4). Het station leest dat bij de volgende ronde. Daarna meldt de Update modus `OTA (30 s)` en is het station bereikbaar op `<naam>.local`.
 - **Oudere apparaten:** een apparaat dat met een oudere versie is toegevoegd, houdt zijn waarden. Ontbrekende waarden komen erbij zodra hun topic binnenkomt. Je hoeft het niet opnieuw toe te voegen.
 
 ## Vangnet tegen te veel berichten (sinds 1.3.2)
@@ -116,6 +120,7 @@ App 1.3.0 deed voor elk bericht twee aanroepen naar Homey: de waarde zetten en "
 - Elke verbindingswijziging komt in het log: `connected`, `subscribed`, `offline`, `closed`, `reconnecting`, `error` (bijv. `ECONNREFUSED`).
 - Een apparaat wordt pas "niet beschikbaar" na 3 gemiste rondes. Sinds 1.3.3 is dat minstens 15 minuten, zie hieronder.
 - Getest door een test-broker 60 s te stoppen terwijl de app draait. Ook getest met een app die start terwijl de broker uit staat. In beide gevallen kwam de volgende ronde binnen zonder herstart.
+- Sinds 1.3.4 wacht de app 5 → 10 → 20 → 30 s tussen pogingen en logt hij alleen wijzigingen, zie "Robuustheid (sinds 1.3.4)".
 
 **CPU-waarschuwingen bij de MQTT-server-app.** Die kwamen van het station zelf in de OTA-modus: elke 30 s alle waarden plus de hele debug-log op `<naam>/debug`. Ze stopten zodra OTA uit ging. Laat OTA dus niet langer aan staan dan nodig.
 
@@ -153,6 +158,20 @@ Of geef de CHRG-ingang een pull-up (de TP4056 heeft een open-drain-uitgang).
 - **Elke 15 minuten een statusregel per station:** het aantal ontvangen berichten (live en tegengehouden), het laatste live bericht, de modus op de broker, en van het apparaat het laatste live bericht, de wachtrij en of het beschikbaar is. Zo is te zien of de app niets ontving, of wel ontving maar niet verwerkte.
 - **Waarschuwing bij een trage aanroep:** duurt de verwerking van één bericht (de aanroepen naar Homey) langer dan 30 s, dan komt er één regel in het log. De wachtrij blijft wachten en gaat daarna gewoon verder.
 
+## Robuustheid (sinds 1.3.4)
+
+Uit een code-review op 28 november 2026. Niets hiervan verandert de apparaten, hun `data` of het app-ID: Insights en Flows blijven.
+
+- **Een ongeldige poort laat de app niet meer crashen.** In 1.3.3 gooide mqtt.js bij bijvoorbeeld poort 99999 meteen een fout (`ERR_SOCKET_BAD_PORT`). In een timer crashte de app daardoor, en bij het starten crashte hij elke keer. Nu controleert de app de instellingen eerst en meldt hij "De poort … is niet geldig". Gooit het aanmaken van de verbinding toch nog een fout, dan probeert hij het later opnieuw.
+- **Opnieuw verbinden: 5 → 10 → 20 → 30 s.** Na een geslaagde verbinding begint de wachttijd weer bij 5 s. De app maakt bij elke poging een nieuwe client: mqtt.js verbindt niet zelf opnieuw (`reconnectPeriod: 0`).
+- **Alleen loggen als de status verandert.** Een uitval van een uur geeft drie regels, geen 720: `MQTT connection to … lost`, `MQTT not connected to …: ECONNREFUSED` en `MQTT connected again after … s (attempt …)`.
+- **Een publish kan niet meer blijven hangen.** OTA aan/uit en het wissen van retained berichten falen na 10 s zonder bevestiging. Valt de verbinding weg terwijl een publish wacht, dan faalt die meteen.
+- **Timers en MQTT-gebeurtenissen zijn afgeschermd.** Een fout daarin komt in het log en laat de app niet vallen.
+- **Starten van een apparaat:** elke stap vangt zijn eigen fout af. Lukt het toevoegen van één waarde niet, dan krijgt het apparaat toch berichten en blijft de beschikbaarheidscontrole lopen; de app probeert de waarde bij het volgende bericht opnieuw toe te voegen. Gaat er toch iets onverwachts mis, dan staat het apparaat op niet beschikbaar met de reden.
+- **Sensoren opnieuw zoeken loopt via de wachtrij** van het apparaat. Een bericht dat tijdens het herstellen binnenkomt, wacht tot het klaar is en kan dus geen waarde halverwege terugzetten.
+- **Broker weg:** het apparaat meldt dan "Geen verbinding met de MQTT-broker" in plaats van "Geen gegevens sinds …". De grens blijft 3 × de interval, minstens 15 minuten.
+- **Een waarde die Homey niet kan zetten**, telt niet meer als gewijzigd: er gaat dan geen Flow-trigger af.
+
 ## Accupercentage
 
 De stations sturen alleen de accuspanning. De app rekent die om naar een percentage (`measure_battery`, met Insights). Elk station heeft één Li-ion-cel (18650). Tussen deze punten rekent de app lineair; het resultaat is afgerond op hele procenten en begrensd op 0–100:
@@ -179,7 +198,7 @@ Voorbeelden: 3,94 V → 69 %, 4,05 V → 84 %. De tabel staat als één constant
 
 Het station meet alleen; de app maakt de voorspelling, omdat alleen de app de geschiedenis heeft.
 
-- **Drukgeschiedenis:** de app bewaart per apparaat de luchtdruk op zeeniveau van de laatste 7 uur, in de device store, zodat die een herstart overleeft. Hij bewaart hoogstens één meting per minuut.
+- **Drukgeschiedenis:** de app bewaart per apparaat de luchtdruk op zeeniveau van de laatste 7 uur, in de device store, zodat die een herstart overleeft. Hij bewaart hoogstens één meting per minuut, en schrijft de geschiedenis hoogstens elke 5 minuten weg en bij het stoppen van de app (sinds 1.3.4; daarvoor bij elk drukbericht, in OTA-modus elke 30 s).
 - **Drukverandering 3 uur:** de nieuwste meting min de meting die het dichtst bij 3 uur eerder ligt (minstens 2,5 uur oud).
   - Dalend: minder dan −1,6 hPa/3 uur.
   - Stijgend: meer dan +1,6 hPa/3 uur.

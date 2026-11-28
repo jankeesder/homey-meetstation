@@ -1,10 +1,16 @@
 {
   "device": {
-    "no_data_since": "No data since __time__"
+    "no_data_since": "No data since __time__",
+    "no_broker": "No connection to the MQTT broker (last data __time__)",
+    "init_failed": "Starting failed: __reason__. Restart the app."
   },
   "errors": {
     "not_connected": "No connection to the MQTT broker. Check the app settings.",
-    "no_modus": "This station hasn't reported an update mode (yet)."
+    "not_configured": "No MQTT broker set yet. Enter its address in the app settings.",
+    "invalid_broker": "The broker address in the app settings is not valid.",
+    "invalid_port": "The port in the app settings is not valid (1-65535).",
+    "connection_lost": "Connection lost",
+    "publish_timeout": "The MQTT broker did not confirm the message within 10 seconds."
   },
   "settings": {
     "title": "Meetstation",
@@ -19,7 +25,9 @@
     "status_legend": "Status",
     "connected": "Connected",
     "disconnected": "Not connected",
-    "stations": "Stations seen"
+    "stations": "Stations seen",
+    "broker_required": "Enter the address of the MQTT broker.",
+    "port_invalid": "The port must be a whole number from 1 to 65535."
   },
   "forecast": {
     "not_enough_data": "Not enough data yet"

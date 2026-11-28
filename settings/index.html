@@ -13,7 +13,7 @@
     <legend class="homey-form-legend" data-i18n="settings.broker_legend"></legend>
     <div class="homey-form-group">
       <label class="homey-form-label" for="broker" data-i18n="settings.broker"></label>
-      <input class="homey-form-input" id="broker" type="text" placeholder="10.0.4.99" />
+      <input class="homey-form-input" id="broker" type="text" placeholder="192.168.1.10" />
     </div>
     <div class="homey-form-group">
       <label class="homey-form-label" for="port" data-i18n="settings.port"></label>
@@ -46,9 +46,14 @@
       }))).catch((err) => Homey.alert(err.message || String(err)));
 
       el('save').addEventListener('click', async () => {
+        const broker = el('broker').value.trim();
+        const portText = el('port').value.trim();
+        const port = portText === '' ? 1883 : Number(portText);
+        if (!broker) { Homey.alert(Homey.__('settings.broker_required')); return; }
+        if (!Number.isInteger(port) || port < 1 || port > 65535) { Homey.alert(Homey.__('settings.port_invalid')); return; }
         try {
-          await Homey.set('broker', el('broker').value.trim() || '10.0.4.99');
-          await Homey.set('port', Number(el('port').value) || 1883);
+          await Homey.set('broker', broker);
+          await Homey.set('port', port);
           await Homey.set('username', el('username').value.trim());
           await Homey.set('password', el('password').value);
           Homey.alert(Homey.__('settings.saved'));

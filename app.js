@@ -4,12 +4,21 @@ const Homey = require('homey');
 const mqtt = require('mqtt');
 const { parseTopic } = require('./lib/meetstation');
 const { LIMIT, createLimiter } = require('./lib/ratelimit');
+const { SETTING_KEYS, brokerConfig, migrateSettings } = require('./lib/config');
 
-const DEFAULTS = { broker: '10.0.4.99', port: 1883, username: '', password: '' };
-const SETTING_KEYS = Object.keys(DEFAULTS);
 const SUBSCRIPTIONS = ['+/modus', '+/ota_mode', '+/sensor/+/state', '+/binary_sensor/+/state'];
-const RECONNECT_MS = 5000; // fixed wait between connection attempts (also when the first one fails)
+// Wait between connection attempts: starts at 5 s, doubles up to 30 s, back to 5 s after a connection.
+const RECONNECT_MIN_MS = 5 * 1000;
+const RECONNECT_MAX_MS = 30 * 1000;
+const SETTINGS_DEBOUNCE_MS = 1000; // the settings page saves the fields one by one
+const PUBLISH_TIMEOUT_MS = 10 * 1000; // a publish the broker doesn't confirm in time fails
 const STATUS_LOG_MS = 15 * 60 * 1000; // one status line per station in the log
+
+/** Short reason of an MQTT error. A refused connection is an AggregateError with an empty message. */
+function errorReason(err) {
+  if (!err) return 'unknown error';
+  return err.message || err.code || (err.errors && err.errors[0] && err.errors[0].code) || String(err);
+}
 
 /**
  * One MQTT connection for the whole app. Keeps the last message per topic per station
@@ -19,100 +28,180 @@ class MeetstationApp extends Homey.App {
   async onInit() {
     // naam -> { topics: Map(topic -> payload), lastLive: ms | null, limiter, held: Map(topic -> retained), flushTimer }
     this.stations = new Map();
-    this.status = { connected: false, error: null, since: null };
+    this.client = null;
+    this.status = { connected: false, error: null, since: Date.now() };
+    this.reconnectDelay = RECONNECT_MIN_MS;
+    this.attempts = 0; // failed attempts since the connection was lost
+    this.lostAt = null;
 
-    for (const key of SETTING_KEYS) {
-      if (this.homey.settings.get(key) === null) this.homey.settings.set(key, DEFAULTS[key]);
-    }
+    this.migrateSettings();
 
-    this.homey.settings.on('set', (key) => {
+    const onSettingChanged = (key) => {
       if (!SETTING_KEYS.includes(key)) return;
-      this.homey.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = this.homey.setTimeout(() => this.connect(), 1000);
-    });
+      this.homey.clearTimeout(this.settingsTimer);
+      this.settingsTimer = this.homey.setTimeout(() => this.safely('Reconnect after settings change', () => this.connect()), SETTINGS_DEBOUNCE_MS);
+    };
+    this.homey.settings.on('set', onSettingChanged);
+    this.homey.settings.on('unset', onSettingChanged);
 
-    this.connect();
-    this.statusTimer = this.homey.setInterval(() => this.logStatus(), STATUS_LOG_MS);
+    this.safely('Connecting', () => this.connect());
+    this.statusTimer =this.homey.setInterval(() => this.safely('Status log', () => this.logStatus()), STATUS_LOG_MS);
     this.log('Meetstation app initialized');
   }
 
   async onUninit() {
-    this.disconnect();
+    this.homey.clearTimeout(this.settingsTimer);
+    this.homey.clearTimeout(this.retryTimer);
     this.homey.clearInterval(this.statusTimer);
     for (const station of this.stations.values()) this.homey.clearTimeout(station.flushTimer);
+    this.dispose();
   }
 
+  /** Runs `fn` and logs instead of throwing: for timers and event handlers, where an error would crash the app. */
+  safely(label, fn) {
+    try {
+      const result = fn();
+      if (result && typeof result.catch === 'function') result.catch((err) => this.error(`${label} failed:`, err));
+    } catch (err) {
+      this.error(`${label} failed:`, err);
+    }
+  }
+
+  /** 1.3.4 has no built-in broker address: an existing installation keeps the one it used. */
+  migrateSettings() {
+    const values = {};
+    for (const key of [...SETTING_KEYS, 'settingsVersion']) values[key] = this.homey.settings.get(key);
+    const changes = migrateSettings(values);
+    for (const [key, value] of Object.entries(changes)) this.homey.settings.set(key, value);
+    if (changes.broker) this.log(`Stored the broker address used so far as a setting: ${changes.broker}`);
+  }
+
+  /** (Re)connects with the current settings; called at start and after a settings change. */
   connect() {
-    this.disconnect();
+    this.homey.clearTimeout(this.retryTimer);
+    this.dispose();
+    this.reconnectDelay = RECONNECT_MIN_MS;
+    this.attempts = 0;
+    this.lostAt = null;
+    this.status = { connected: false, error: null, since: Date.now() }; // new settings: log the outcome afresh
 
-    const broker = String(this.homey.settings.get('broker') || DEFAULTS.broker).trim();
-    const port = Number(this.homey.settings.get('port')) || DEFAULTS.port;
-    const username = this.homey.settings.get('username') || undefined;
-    const password = this.homey.settings.get('password') || undefined;
+    const config = brokerConfig(Object.fromEntries(SETTING_KEYS.map((key) => [key, this.homey.settings.get(key)])));
+    this.config = config;
+    if (!config.ok) {
+      this.setStatus(false, this.homey.__(`errors.${config.reason}`));
+      return;
+    }
+    this.log(`Connecting to mqtt://${config.host}:${config.port}`);
+    this.openClient();
+  }
 
-    this.log(`Connecting to mqtt://${broker}:${port}`);
-    const client = mqtt.connect({
-      host: broker,
-      port,
-      protocol: 'mqtt',
-      username,
-      password,
-      clientId: `homey-meetstation-${Math.random().toString(16).slice(2, 10)}`,
-      clean: true,
-      keepalive: 60,
-      reconnectPeriod: RECONNECT_MS,
-      reconnectOnConnackError: true,
-      resubscribe: false, // we subscribe ourselves on every connect
-      connectTimeout: 15000,
-    });
+  /** Separate method so the tests can replace the MQTT client. */
+  createClient(options) {
+    return mqtt.connect(options);
+  }
+
+  /**
+   * One connection attempt with a new client. mqtt.js does not reconnect by itself (reconnectPeriod 0):
+   * after a close the app waits (5 s, 10 s, 20 s, 30 s, 30 s, ...) and starts a new client. Disposing
+   * the old client fails its unconfirmed publishes right away instead of leaving them waiting.
+   */
+  openClient() {
+    this.dispose();
+    if (this.lostAt !== null) this.attempts += 1;
+    const { host, port, username, password } = this.config;
+    let client;
+    try {
+      client = this.createClient({
+        host,
+        port,
+        protocol: 'mqtt',
+        username,
+        password,
+        clientId: `homey-meetstation-${Math.random().toString(16).slice(2, 10)}`,
+        clean: true,
+        keepalive: 60,
+        reconnectPeriod: 0,
+        resubscribe: false, // we subscribe ourselves on every connect
+        connectTimeout: 15000,
+      });
+    } catch (err) {
+      // E.g. an invalid port that got past the settings check: never crash, try again later.
+      this.connectionFailed(errorReason(err));
+      return;
+    }
     this.client = client;
+    let lastError = null;
 
-    // Subscribe on every connect (clean session: the broker forgets subscriptions on a reconnect).
-    // The broker then sends the retained values again, so devices catch up without an app restart.
-    client.on('connect', (connack) => {
-      this.log(`MQTT connected${connack && connack.sessionPresent ? ' (session present)' : ''}, subscribing`);
+    const on = (event, handler) => client.on(event, (...args) => {
+      if (this.client !== client) return; // an old client
+      this.safely(`MQTT ${event}`, () => handler(...args));
+    });
+
+    // Subscribe on every connect (clean session: the broker forgets subscriptions). The broker then
+    // sends the retained values again, so devices catch up without an app restart.
+    on('connect', () => {
       this.setStatus(true, null);
+      this.reconnectDelay = RECONNECT_MIN_MS;
+      this.attempts = 0;
+      this.lostAt = null;
       client.subscribe(SUBSCRIPTIONS, { qos: 0 }, (err) => {
-        if (err) this.error('Subscribe failed:', err.message);
-        else this.log(`Subscribed to ${SUBSCRIPTIONS.join(', ')}`);
+        if (err) this.error('Subscribe failed:', errorReason(err));
       });
     });
-    client.on('reconnect', () => this.log(`MQTT reconnecting to ${broker}:${port}`));
-    client.on('offline', () => this.log('MQTT offline'));
-    client.on('end', () => this.log('MQTT connection ended'));
-    client.on('message', (topic, payload, packet) => {
+    on('message', (topic, payload, packet) => {
       try {
         this.onMessage(topic, payload.toString('utf8'), Boolean(packet && packet.retain));
       } catch (err) {
         this.error('Error handling message on', topic, err);
       }
     });
-    client.on('error', (err) => {
-      // A refused connection is an AggregateError with an empty message; the code says what happened.
-      const reason = err.message || err.code || (err.errors && err.errors[0] && err.errors[0].code) || String(err);
-      this.error('MQTT error:', reason);
-      this.setStatus(false, reason);
+    on('error', (err) => {
+      lastError = errorReason(err);
     });
-    client.on('close', () => {
-      this.log(`MQTT connection closed (next attempt in ${RECONNECT_MS / 1000} s)`);
-      this.setStatus(false, this.status.error);
+    on('close', () => {
+      this.connectionFailed(lastError || this.homey.__('errors.connection_lost'));
     });
   }
 
-  disconnect() {
+  /** The current attempt failed or the connection was lost: dispose the client and plan the next attempt. */
+  connectionFailed(reason) {
+    this.dispose();
+    if (this.lostAt === null) this.lostAt = Date.now();
+    this.setStatus(false, reason);
+    const delay = this.reconnectDelay;
+    this.reconnectDelay = Math.min(delay * 2, RECONNECT_MAX_MS);
+    this.homey.clearTimeout(this.retryTimer);
+    this.retryTimer = this.homey.setTimeout(() => this.safely('MQTT reconnect', () => this.openClient()), delay);
+  }
+
+  dispose() {
     if (!this.client) return;
     const client = this.client;
     this.client = null;
     client.removeAllListeners();
     client.on('error', () => {});
-    client.end(true);
-    this.setStatus(false, null);
+    try {
+      client.end(true);
+    } catch (err) {
+      this.error('Closing the MQTT client failed:', errorReason(err));
+    }
   }
 
+  /** Keeps the status for the settings page and logs only when it changes (not every attempt). */
   setStatus(connected, error) {
-    if (this.status.connected !== connected) this.status.since = Date.now();
-    this.status.connected = connected;
-    this.status.error = error;
+    const previous = this.status;
+    if (previous.connected === connected && previous.error === error) return;
+    this.status = { connected, error, since: previous.connected === connected ? previous.since : Date.now() };
+
+    const where = this.config && this.config.ok ? `${this.config.host}:${this.config.port}` : '-';
+    if (connected) {
+      const after = this.lostAt ? ` again after ${Math.round((Date.now() - this.lostAt) / 1000)} s (attempt ${this.attempts})` : '';
+      this.log(`MQTT connected${after} to ${where}, subscribing to ${SUBSCRIPTIONS.join(', ')}`);
+    } else if (previous.connected) {
+      this.error(`MQTT connection to ${where} lost: ${error}; trying again after 5 s, then up to every 30 s`);
+    } else {
+      this.error(`MQTT not connected to ${where}: ${error}`);
+    }
   }
 
   onMessage(topic, payload, retained) {
@@ -151,7 +240,7 @@ class MeetstationApp extends Homey.App {
           + 'ignoring the rest of this minute, then using the newest value per topic');
         this.homey.clearTimeout(station.flushTimer);
         station.flushTimer = this.homey.setTimeout(
-          () => this.flushHeld(parsed.station),
+          () => this.safely('Passing on held messages', () => this.flushHeld(parsed.station)),
           Math.max(0, windowEndsAt - Date.now()),
         );
       }
@@ -168,7 +257,7 @@ class MeetstationApp extends Homey.App {
     const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString('nl-NL', { timeZone: this.homey.clock.getTimezone(), hour12: false }) : '-');
     let devices = [];
     try { devices = this.homey.drivers.getDriver('meetstation').getDevices(); } catch (err) { /* driver not ready */ }
-    this.log(`Status: MQTT ${this.isConnected() ? 'connected' : 'NOT connected'}`);
+    this.log(`Status: MQTT ${this.isConnected() ? 'connected' : `NOT connected (${this.status.error || '-'})`}`);
     for (const [naam, station] of this.stations) {
       const { received, live, held } = station.counts;
       const device = devices.find((d) => d.getData().naam === naam);
@@ -229,18 +318,38 @@ class MeetstationApp extends Homey.App {
     return Boolean(this.client && this.client.connected);
   }
 
+  /** Why there is no connection, for the user (pairing, Flow cards). */
+  connectionProblem() {
+    if (this.config && !this.config.ok) return this.homey.__(`errors.${this.config.reason}`);
+    return this.homey.__('errors.not_connected');
+  }
+
+  /** Publishes a retained message with QoS 1; fails when the broker doesn't confirm it in time. */
+  async publishRetained(topic, payload) {
+    if (!this.isConnected()) throw new Error(this.connectionProblem());
+    let timer;
+    const timeout = new Promise((resolve, reject) => {
+      timer = this.homey.setTimeout(() => reject(new Error(this.homey.__('errors.publish_timeout'))), PUBLISH_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([this.client.publishAsync(topic, payload, { qos: 1, retain: true }), timeout]);
+    } finally {
+      this.homey.clearTimeout(timer);
+    }
+  }
+
   async publishOtaMode(naam, on) {
-    if (!this.isConnected()) throw new Error(this.homey.__('errors.not_connected'));
     const topic = `${naam}/ota_mode`;
-    await this.client.publishAsync(topic, on ? 'ON' : 'OFF', { qos: 1, retain: true });
+    await this.publishRetained(topic, on ? 'ON' : 'OFF');
     this.log(`Published ${on ? 'ON' : 'OFF'} to ${topic}`);
   }
 
   /** Removes a retained message from the broker by publishing an empty retained message. */
   async clearRetained(topic) {
-    if (!this.isConnected()) throw new Error(this.homey.__('errors.not_connected'));
-    await this.client.publishAsync(topic, '', { qos: 1, retain: true });
-    for (const station of this.stations.values()) station.topics.delete(topic);
+    await this.publishRetained(topic, '');
+    const parsed = parseTopic(topic);
+    const station = parsed && this.stations.get(parsed.station);
+    if (station) station.topics.delete(topic);
     this.log(`Cleared retained message on ${topic}`);
   }
 

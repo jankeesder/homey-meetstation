@@ -12,6 +12,10 @@ const { LatestQueue } = require('../../lib/latestqueue');
 // Store at most one pressure reading per this interval (OTA mode measures every 30 s).
 const MIN_HISTORY_STEP_MS = 55 * 1000;
 
+// Write the pressure history at most this often (it matters at the scale of hours; stopping the app
+// writes the newest version).
+const HISTORY_SAVE_MS = 5 * 60 * 1000;
+
 const CHECK_INTERVAL_MS = 30 * 1000;
 
 // Report a message whose handling (calls to Homey) takes longer than this; the queue keeps waiting.
@@ -26,18 +30,34 @@ const SEEN_SAVE_MS = 10 * 60 * 1000;
 // Write the station's last sign of life to the store at most this often (availability uses memory).
 const LIVE_SAVE_MS = 60 * 1000;
 
+/** Short description of an error for the log, also for something thrown that isn't an Error. */
+const reasonOf = (err) => (err && err.message) || String(err);
+
+/** Queue key and payload for the log. */
+const describe = (key, item) => `${String(key)} (${JSON.stringify(item && item.payload)})`;
+
 class MeetstationDevice extends Homey.Device {
   async onInit() {
+    try {
+      await this.init();
+    } catch (err) {
+      // Every step catches its own errors, so this should not happen; if it does, say so on the device.
+      this.error('Initialisation failed:', err);
+      await this.setUnavailable(this.homey.__('device.init_failed', { reason: reasonOf(err) })).catch(this.error);
+    }
+  }
+
+  async init() {
     this.naam = this.getData().naam;
     this.otaKnown = false; // true once we've seen <naam>/ota_mode on MQTT
     // Messages are handled one at a time (they can add capabilities). Waiting messages are kept per
     // topic, newest value only, so a flood can never pile up calls to Homey.
     this.queue = new LatestQueue(
       (key, { parsed, payload, retained }) => this.handleMessage(parsed, payload, retained),
-      (key, { payload }, err) => this.error(`Message on ${key} (${JSON.stringify(payload)}) failed:`, err.message || err),
+      (key, item, err) => this.error(`Message on ${describe(key, item)} failed:`, reasonOf(err)),
       {
         ms: SLOW_MESSAGE_MS,
-        onSlow: (key, { payload }, ms) => this.error(`Handling ${key} (${JSON.stringify(payload)}) takes longer than ${ms / 1000} s;`
+        onSlow: (key, item, ms) => this.error(`Handling ${describe(key, item)} takes longer than ${ms / 1000} s;`
           + ` ${this.queue.size} message(s) waiting`),
         setTimeout: (fn, ms) => this.homey.setTimeout(fn, ms),
         clearTimeout: (t) => this.homey.clearTimeout(t),
@@ -45,33 +65,21 @@ class MeetstationDevice extends Homey.Device {
     );
     this.lastModus = null; // { text, at, live }: the last modus message, for the availability log
     this.lastLiveTopic = null;
+    this.unavailableCause = null; // 'silent' | 'broker' while unavailable
 
     this.history = this.getStoreValue('pressureHistory') || [];
+    this.historySavedAt = 0;
     this.recentVoltages = []; // last valid battery voltages, for the percentage (memory only)
-
-    // Homey: never both measure_battery and alarm_battery. Older versions had the alarm.
-    if (this.hasCapability('alarm_battery')) {
-      this.log('Removing alarm_battery (replaced by measure_battery)');
-      await this.removeCapability('alarm_battery').catch(this.error);
-    }
-
-    // Last live message per source capability. Capabilities without a time (older versions, new
-    // device) start now, so "Sensoren opnieuw zoeken" doesn't remove them right away.
     this.seen = this.getStoreValue('capSeen') || {};
-    const now = Date.now();
-    for (const cap of this.getCapabilities()) {
-      if (!caps.isDerived(cap) && typeof this.seen[cap] !== 'number') this.seen[cap] = now;
-    }
-    await this.saveSeen();
-
-    for (const cap of this.getCapabilities()) await this.applyOptions(cap);
-    // Derived capabilities that a newer version gives (e.g. the OTA switch for a station without modus).
-    await this.ensureCapabilities([]);
-    this.registerUpdateModeListener();
 
     const appLive = this.homey.app.getStationLastLive(this.naam);
     const storedLive = this.getStoreValue('lastLive');
     this.lastLive = Math.max(appLive || 0, storedLive || 0) || Date.now();
+
+    // A failing step is logged (and retried at the next start); it never keeps the device from
+    // receiving messages and checking its availability.
+    await this.step('Preparing capabilities', () => this.prepareCapabilities());
+    await this.step('Registering the OTA switch', () => this.registerUpdateModeListener());
     await this.saveLive();
 
     // Fill values right away from the retained messages the app already received (through the same
@@ -81,21 +89,57 @@ class MeetstationDevice extends Homey.Device {
       this.enqueue(parseTopic(topic), payload, true);
     }
     this.ready = true;
-    await this.queue.run();
-
-    await this.updateForecast(false);
-    await this.updateFogAndFrost(false);
-
     this.checkTimer = this.homey.setInterval(() => this.checkAvailability().catch(this.error), CHECK_INTERVAL_MS);
-    await this.checkAvailability();
+
+    // Not awaited: a slow call to Homey must not hold up the start. Forecast and fog/frost follow
+    // from what the retained messages filled in.
+    this.queue.run()
+      .then(() => this.updateDerived(false))
+      .catch((err) => this.error('Filling values failed:', reasonOf(err)));
+
+    await this.checkAvailability().catch(this.error);
     this.log(`Meetstation ${this.naam} initialized with ${this.getCapabilities().length} capabilities`);
+  }
+
+  async step(label, fn) {
+    try {
+      await fn();
+    } catch (err) {
+      this.error(`${label} failed:`, reasonOf(err));
+    }
+  }
+
+  async prepareCapabilities() {
+    // Homey: never both measure_battery and alarm_battery. Older versions had the alarm.
+    if (this.hasCapability('alarm_battery')) {
+      this.log('Removing alarm_battery (replaced by measure_battery)');
+      await this.removeCapability('alarm_battery').catch(this.error);
+    }
+
+    // Last live message per source capability. Capabilities without a time (older versions, new
+    // device) start now, so "Sensoren opnieuw zoeken" doesn't remove them right away.
+    const now = Date.now();
+    for (const cap of this.getCapabilities()) {
+      if (!caps.isDerived(cap) && typeof this.seen[cap] !== 'number') this.seen[cap] = now;
+    }
+    await this.saveSeen();
+
+    for (const cap of this.getCapabilities()) await this.applyOptions(cap);
+    // Derived capabilities that a newer version gives (e.g. the OTA switch for a station without modus).
+    await this.ensureCapabilities([]);
   }
 
   async onUninit() {
     this.homey.clearInterval(this.checkTimer);
+    if (this.deleted || !this.queue) return;
+    // Keep what was only in memory (written at most every few minutes while running).
+    await this.saveHistory();
+    await this.saveSeen();
+    await this.saveLive();
   }
 
   async onDeleted() {
+    this.deleted = true;
     this.homey.clearInterval(this.checkTimer);
   }
 
@@ -105,8 +149,13 @@ class MeetstationDevice extends Homey.Device {
    */
   async setValue(capability, value) {
     if (!this.hasCapability(capability) || this.getCapabilityValue(capability) === value) return false;
-    await this.setCapabilityValue(capability, value).catch((err) => this.error(`Setting ${capability} failed:`, err.message));
-    return true;
+    try {
+      await this.setCapabilityValue(capability, value);
+      return true;
+    } catch (err) {
+      this.error(`Setting ${capability} failed:`, reasonOf(err));
+      return false;
+    }
   }
 
   /** Capability value, or null when the device doesn't have the capability. */
@@ -131,23 +180,30 @@ class MeetstationDevice extends Homey.Device {
     if (differs) await this.setCapabilityOptions(capability, { ...current, ...wanted }).catch(this.error);
   }
 
-  /** Adds capabilities for topics that came in, plus the derived capabilities they complete. */
+  /**
+   * Adds capabilities for topics that came in, plus the derived capabilities they complete. One that
+   * can't be added is logged and tried again with the next message of its topic.
+   */
   async ensureCapabilities(sources) {
     const missing = caps.capabilitiesFor([...this.getCapabilities(), ...sources])
       .filter((cap) => !this.hasCapability(cap));
     if (missing.length === 0) return;
     for (const cap of missing) {
       this.log(`Adding capability ${cap}`);
-      await this.addCapability(cap);
+      try {
+        await this.addCapability(cap);
+      } catch (err) {
+        this.error(`Adding capability ${cap} failed:`, reasonOf(err));
+        continue;
+      }
       await this.applyOptions(cap);
     }
-    if (missing.includes('meetstation_updatemodus')) {
+    if (missing.includes('meetstation_updatemodus') && this.hasCapability('meetstation_updatemodus')) {
       await this.setValue('meetstation_updatemodus', false);
       this.registerUpdateModeListener();
     }
     // Newly added derived capabilities get their value from what's already there.
-    await this.updateForecast(false);
-    await this.updateFogAndFrost(false);
+    await this.updateDerived(false);
   }
 
   markSeen(capability) {
@@ -164,6 +220,11 @@ class MeetstationDevice extends Homey.Device {
   async saveLive() {
     this.liveSavedAt = Date.now();
     await this.setStoreValue('lastLive', this.lastLive).catch(this.error);
+  }
+
+  async saveHistory() {
+    this.historySavedAt = Date.now();
+    await this.setStoreValue('pressureHistory', this.history).catch(this.error);
   }
 
   /** For the app's status line. */
@@ -185,7 +246,7 @@ class MeetstationDevice extends Homey.Device {
   }
 
   async handleMessage(parsed, payload, retained) {
-    if (!parsed) return;
+    if (!parsed || this.deleted) return;
 
     if (!retained && parsed.kind !== 'ota') {
       const silentSince = this.lastLive;
@@ -255,12 +316,18 @@ class MeetstationDevice extends Homey.Device {
     } else {
       this.history = forecast.addReading(this.history, pressure, now);
     }
-    await this.setStoreValue('pressureHistory', this.history).catch(this.error);
+    if (now - this.historySavedAt >= HISTORY_SAVE_MS) await this.saveHistory();
   }
 
   currentMonth() {
     const month = new Date().toLocaleString('en-US', { timeZone: this.homey.clock.getTimezone(), month: 'numeric' });
     return Number(month);
+  }
+
+  /** Forecast, pressure change and fog/frost from the current values. `live`: allowed to fire Flow triggers. */
+  async updateDerived(live) {
+    await this.updateForecast(live);
+    await this.updateFogAndFrost(live);
   }
 
   /** Pressure change over 3 h and the Zambretti forecast. `live`: allowed to fire Flow triggers. */
@@ -331,27 +398,36 @@ class MeetstationDevice extends Homey.Device {
   }
 
   /**
-   * Unavailable after 3 x the interval of the last known modus, at least 15 minutes. Every change is
-   * logged with the last message and the modus the decision was based on.
+   * Unavailable after 3 x the interval of the last known modus, at least 15 minutes. The message says
+   * whether the station is silent or the app has no connection to the broker. Every change is logged
+   * with the last message and the modus the decision was based on.
    */
   async checkAvailability() {
     const modus = this.value('meetstation_modus');
     const now = Date.now();
-    if (isSilent(this.lastLive, now, modus)) {
-      if (!this.getAvailable()) return;
-      this.log(`Unavailable: last message ${this.formatClock(this.lastLive)} (${this.lastLiveTopic || 'before restart'}, `
-        + `${this.minutesAgo(this.lastLive, now)} min ago), modus "${modus}" ${this.describeLastModus()}, `
-        + `limit ${silenceTimeoutMs(modus) / 60000} min, ${this.queue.size} message(s) waiting`);
-      await this.setUnavailable(this.homey.__('device.no_data_since', { time: this.formatTime(this.lastLive) })).catch(this.error);
-    } else if (!this.getAvailable()) {
-      await this.markAvailable(null);
+    if (!isSilent(this.lastLive, now, modus)) {
+      if (!this.getAvailable()) await this.markAvailable(null);
+      return;
     }
+    const cause = this.homey.app.isConnected() ? 'silent' : 'broker';
+    if (!this.getAvailable() && this.unavailableCause === cause) return;
+    this.unavailableCause = cause;
+    this.log(`Unavailable (${cause === 'broker' ? 'no MQTT connection' : 'station silent'}): last message `
+      + `${this.formatClock(this.lastLive)} (${this.lastLiveTopic || 'before restart'}, `
+      + `${this.minutesAgo(this.lastLive, now)} min ago), modus "${modus}" ${this.describeLastModus()}, `
+      + `limit ${silenceTimeoutMs(modus) / 60000} min, ${this.queue.size} message(s) waiting`);
+    const time = this.formatTime(this.lastLive);
+    const message = cause === 'broker'
+      ? this.homey.__('device.no_broker', { time })
+      : this.homey.__('device.no_data_since', { time });
+    await this.setUnavailable(message).catch(this.error);
   }
 
   async markAvailable(silentSince) {
     const silence = silentSince ? `, silent ${this.minutesAgo(silentSince, Date.now())} min since ${this.formatClock(silentSince)}` : '';
     this.log(`Available again: message on ${this.lastLiveTopic || '?'}${silence}, `
       + `modus "${this.value('meetstation_modus')}" ${this.describeLastModus()}`);
+    this.unavailableCause = null;
     await this.setAvailable().catch(this.error);
   }
 
@@ -378,7 +454,6 @@ class MeetstationDevice extends Homey.Device {
   }
 
   async setUpdateMode(on) {
-    if (!this.hasCapability('meetstation_updatemodus')) throw new Error(this.homey.__('errors.no_modus'));
     await this.homey.app.publishOtaMode(this.naam, on);
     await this.setValue('meetstation_updatemodus', on);
   }
@@ -399,11 +474,19 @@ class MeetstationDevice extends Homey.Device {
     const remaining = current.filter((c) => !remove.includes(c));
     const { readd } = caps.reorderPlan(remaining);
     const language = this.homey.i18n.getLanguage();
-    const describe = (list) => list.map((id) => ({ id, title: caps.title(id, language) }));
-    return { remove: describe(remove), reorder: describe(readd), staleHours: STALE_AFTER_MS / 3600000 };
+    const list = (ids) => ids.map((id) => ({ id, title: caps.title(id, language) }));
+    return { remove: list(remove), reorder: list(readd), staleHours: STALE_AFTER_MS / 3600000 };
   }
 
-  async applyRepair({ reorder }) {
+  /**
+   * Runs through the message queue: no message can add a capability back while the repair removes
+   * and re-adds them.
+   */
+  applyRepair({ reorder }) {
+    return this.queue.runExclusive(() => this.repair({ reorder }));
+  }
+
+  async repair({ reorder }) {
     const plan = this.repairPlan();
     const result = { removed: [], reordered: [], cleared: [], notCleared: [] };
 
@@ -443,7 +526,6 @@ class MeetstationDevice extends Homey.Device {
     }
     return result;
   }
-
 }
 
 module.exports = MeetstationDevice;

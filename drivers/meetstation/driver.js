@@ -29,7 +29,7 @@ class MeetstationDriver extends Homey.Driver {
   async onPairListDevices() {
     const { app } = this.homey;
     if (!app.isConnected() && app.getStationNames().length === 0) {
-      throw new Error(this.homey.__('errors.not_connected'));
+      throw new Error(app.connectionProblem());
     }
 
     // Retained messages arrive within a second after connecting; give it a few seconds.

@@ -73,3 +73,48 @@ describe('LatestQueue slow handler', () => {
     assert.deepEqual(slow, ['hang']);
   });
 });
+
+it('runExclusive waits for the item being handled and holds the others back (1.3.4)', async () => {
+  const events = [];
+  let release;
+  const queue = new LatestQueue(async (key) => {
+    events.push(`start ${key}`);
+    if (key === 'a') await new Promise((resolve) => { release = resolve; });
+    events.push(`end ${key}`);
+  }, () => {});
+  queue.put('a', 1);
+  queue.run();
+  const done = queue.runExclusive(async () => {
+    events.push('repair');
+    await new Promise((resolve) => setImmediate(resolve));
+    queue.put('c', 3); // arrives during the repair
+    events.push('repair done');
+    return 'result';
+  });
+  queue.put('b', 2);
+  release();
+  assert.equal(await done, 'result');
+  await queue.run();
+  assert.deepEqual(events, ['start a', 'end a', 'repair', 'repair done', 'start b', 'end b', 'start c', 'end c']);
+});
+
+it('runExclusive passes a failure on and the queue goes on (1.3.4)', async () => {
+  const handled = [];
+  const queue = new LatestQueue(async (key) => { handled.push(key); }, () => {});
+  await assert.rejects(queue.runExclusive(async () => { throw new Error('repair failed'); }), /repair failed/);
+  queue.put('a', 1);
+  await queue.run();
+  assert.deepEqual(handled, ['a']);
+});
+
+it('a failing error report never stops the queue (1.3.4)', async () => {
+  const handled = [];
+  const queue = new LatestQueue(async (key) => {
+    handled.push(key);
+    if (key === 'a') throw null; // eslint-disable-line no-throw-literal
+  }, (key, item, err) => { throw new Error(`cannot report ${err.message}`); });
+  queue.put('a', 1);
+  queue.put('b', 2);
+  await queue.run();
+  assert.deepEqual(handled, ['a', 'b']);
+});

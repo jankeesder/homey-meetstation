@@ -1,10 +1,16 @@
 {
   "device": {
-    "no_data_since": "Geen gegevens sinds __time__"
+    "no_data_since": "Geen gegevens sinds __time__",
+    "no_broker": "Geen verbinding met de MQTT-broker (laatste gegevens __time__)",
+    "init_failed": "Starten mislukt: __reason__. Herstart de app."
   },
   "errors": {
     "not_connected": "Geen verbinding met de MQTT-broker. Controleer de app-instellingen.",
-    "no_modus": "Dit station heeft (nog) geen update modus gemeld."
+    "not_configured": "Nog geen MQTT-broker ingesteld. Vul het adres in bij de app-instellingen.",
+    "invalid_broker": "Het broker-adres in de app-instellingen is niet geldig.",
+    "invalid_port": "De poort in de app-instellingen is niet geldig (1-65535).",
+    "connection_lost": "Verbinding verbroken",
+    "publish_timeout": "De MQTT-broker heeft het bericht niet binnen 10 seconden bevestigd."
   },
   "settings": {
     "title": "Meetstation",
@@ -19,7 +25,9 @@
     "status_legend": "Status",
     "connected": "Verbonden",
     "disconnected": "Niet verbonden",
-    "stations": "Geziene stations"
+    "stations": "Geziene stations",
+    "broker_required": "Vul het adres van de MQTT-broker in.",
+    "port_invalid": "De poort moet een heel getal van 1 tot en met 65535 zijn."
   },
   "forecast": {
     "not_enough_data": "Nog te weinig gegevens"
