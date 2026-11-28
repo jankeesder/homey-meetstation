@@ -46,6 +46,34 @@ describe('nightfrost: nacht, ochtend, dag', () => {
     assert.equal(n.phase(at(23, 30), AMSTERDAM, TZ), 'night');
   });
 
+  it('ver van Greenwich (1.4.1): de ochtend in Auckland en de middag in Honolulu zijn geen nacht', () => {
+    // 28 November. Auckland (UTC+13): sunrise about 06:00, sunset about 20:20.
+    const auckland = { latitude: -36.85, longitude: 174.76 };
+    const akl = (h) => Date.UTC(2026, 10, 28, h - 13);
+    assert.equal(n.phase(akl(4), auckland, 'Pacific/Auckland'), 'night');
+    assert.equal(n.phase(akl(7), auckland, 'Pacific/Auckland'), 'morning');
+    assert.equal(n.phase(akl(10), auckland, 'Pacific/Auckland'), 'day'); // 1.4.0: 'night'
+    assert.equal(n.phase(akl(21), auckland, 'Pacific/Auckland'), 'night');
+    // Honolulu (UTC-10): sunrise about 06:50, sunset about 17:45.
+    const honolulu = { latitude: 21.31, longitude: -157.86 };
+    const hnl = (h) => Date.UTC(2026, 10, 28, h + 10);
+    assert.equal(n.phase(hnl(5), honolulu, 'Pacific/Honolulu'), 'night');
+    assert.equal(n.phase(hnl(16), honolulu, 'Pacific/Honolulu'), 'day'); // 1.4.0: 'night'
+    assert.equal(n.phase(hnl(19), honolulu, 'Pacific/Honolulu'), 'night');
+  });
+
+  it('Amsterdam: elke 10 minuten van een jaar dezelfde fase als met de UTC-dag', () => {
+    // The UTC day is right near Greenwich; the solar day must give the same phases there.
+    const DAY = 24 * 60 * 60 * 1000;
+    const utcDay = (ms) => n.sunTimes(Math.floor(ms / DAY) * DAY + DAY / 2, AMSTERDAM.latitude, AMSTERDAM.longitude);
+    for (let t = Date.UTC(2026, 0, 1); t < Date.UTC(2027, 0, 1); t += 10 * 60 * 1000) {
+      const now = n.sunTimes(t, AMSTERDAM.latitude, AMSTERDAM.longitude);
+      const old = utcDay(t);
+      const isNight = (sun) => t < sun.sunrise || t >= sun.sunset;
+      assert.equal(isNight(now), isNight(old), new Date(t).toISOString());
+    }
+  });
+
   it('zonder locatie: nacht van 18:00 tot 08:00, ochtend tot 10:00', () => {
     const at = (h) => Date.UTC(2026, 10, 28, h - 1);
     assert.equal(n.phase(at(17), null, TZ), 'day');

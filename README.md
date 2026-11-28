@@ -222,9 +222,11 @@ Het station meet alleen; de app maakt de voorspelling, omdat alleen de app de ge
 De app houdt per dag de laagste en hoogste temperatuur bij, met het tijdstip. Een dag loopt van middernacht tot middernacht in de tijdzone van Homey; de dagen van 23 en 25 uur rond de zomertijd tellen gewoon mee. Alleen live metingen tellen, geen bewaarde (retained) berichten.
 
 - **Op het apparaat:** Max. vandaag en Min. vandaag (tot nu toe, zonder Insights), Max. gisteren en Min. gisteren (met Insights: één waarde per dag), Soort dag en Hittegolf.
-- **Om middernacht** sluit de app de dag af, ook als het station dan stil is (binnen 30 s na 00:00). De trigger **Dag afgesloten** geeft `max`, `max_tijd`, `min`, `min_tijd` (HH:MM), `dagsoort` en `volledig`.
+- **Om middernacht** sluit de app de dag af, ook als het station dan stil is (binnen 30 s na 00:00). De trigger **Dag afgesloten** geeft `max`, `max_tijd`, `min`, `min_tijd` (HH:MM), `dagsoort` en `volledig`. Sinds 1.4.1 staan Max./Min. gisteren dan al op de nieuwe waarden, zodat een Flow die op deze trigger start ze kan gebruiken.
 - **Volledig:** een dag waarop in totaal meer dan 3 uur geen meting binnenkwam (een gat telt vanaf 20 minuten; de traagste modus meet elke 15 minuten), is onvolledig. Dat gebeurt ook als de app midden op de dag voor het eerst start. In het log: `Day 2026-11-28 closed: min -1.2 at 06:00, max 12.4 at 14:00, Vorstdag, complete (0 min without data)`.
 - **Herstart:** de dag staat in de device store (hoogstens elke 5 minuten, bij het afsluiten van een dag en bij het stoppen weggeschreven), dus een herstart laat minimum en maximum doorlopen. Was de app over middernacht uit, dan sluit hij de oude dag bij de start af; is dat niet gisteren, dan blijven de waarden van gisteren leeg en komt er geen trigger.
+- **Beschadigde opslag** (sinds 1.4.1): de app controleert de opgeslagen dagen bij het starten en laat weg wat niet klopt; is vandaag beschadigd, dan begint hij een nieuwe dag. In 1.4.0 kon één foute waarde de dagstatistiek blijvend laten falen, met een fout bij elke temperatuur en elke 30 s. Gaat er in de dagstatistiek toch iets mis, dan worden mist, gladheid en nachtvorst gewoon bijgewerkt.
+- **Code:** de toestand en de beslissingen (dag wisselen, soort dag, hittegolf) staan in `lib/daytracker.js`, de rekenregels in `lib/daystats.js`; het apparaat toont de waarden en start de Flows.
 
 ### Soort dag (KNMI)
 
@@ -248,7 +250,7 @@ Minstens 5 dagen achter elkaar met een maximum van 25 °C of meer, waarvan minst
 
 Een waarschuwing vooraf voor de komende nacht, naast **Kans op gladheid** (dat gaat over nu). In een heldere, windstille nacht zakt de temperatuur tot ongeveer het dauwpunt.
 
-- **Wanneer:** van zonsondergang tot zonsopkomst. De app rekent de tijden zelf uit met de locatie van Homey (daarom vraagt 1.4.0 die toestemming). Zonder locatie: van 18:00 tot 08:00.
+- **Wanneer:** van zonsondergang tot zonsopkomst. De app rekent de tijden zelf uit met de locatie van Homey (daarom vraagt 1.4.0 die toestemming). Zonder locatie: van 18:00 tot 08:00. Sinds 1.4.1 rekent hij met de zonnedag rond het moment in plaats van de UTC-dag; in Nederland verandert dat niets, maar ver van Greenwich telde de ochtend anders als nacht (in Auckland om 10:00).
 - **Aan** (alleen 's nachts):
   - dauwpunt ≤ 1 °C **en** temperatuur ≤ 6 °C **en** de luchtdruk daalt niet sneller dan 1 hPa per 3 uur (snel dalende druk betekent meestal wolken en wind, dus minder uitstraling), **of**
   - de temperatuur is al ≤ 1 °C.

@@ -154,6 +154,36 @@ describe('device: dagstatistiek (1.4.0)', () => {
     assert.equal(ctx.homey.cards.hittegolf_begint.triggered.length, 1);
   });
 
+  it('beschadigde opslag (1.4.1): de dag van gisteren sluit, vandaag telt, geen fouten', async () => {
+    start(winter(28, 9));
+    const yesterday = {
+      date: '2026-11-27', min: 1, minAt: winter(27, 6), max: 5, maxAt: winter(27, 14), last: winter(27, 23, 55), missingMs: 0, typeKey: 'gewoon',
+    };
+    // 1.4.0 failed on this at every temperature and every 30 s, for good.
+    const { ctx, device } = await station({ dayStats: { today: yesterday, days: null, heatwave: 'ja' } });
+    await measure(ctx, winter(28, 10), () => 3);
+    assert.deepEqual(device.errors, []);
+    assert.equal(ctx.homey.cards.dag_afgesloten.triggered.length, 1);
+    assert.equal(device.getCapabilityValue('measure_temperature.max_gisteren'), 5);
+    assert.equal(device.getCapabilityValue('measure_temperature.min_vandaag'), 3);
+    assert.equal(device.getCapabilityValue('alarm_generic.hittegolf'), false);
+  });
+
+  it('een fout in de dagstatistiek slaat mist en gladheid niet over (1.4.1)', async () => {
+    start(winter(28, 12));
+    const { ctx, device } = await station();
+    device.day.add = () => { throw new Error('kapot'); };
+    ctx.client.deliver(`${NAAM}/sensor/dauwpunt/state`, '0.4');
+    ctx.client.deliver(`${NAAM}/sensor/luchtvochtigheid/state`, '95');
+    ctx.client.deliver(`${NAAM}/sensor/temperatuur/state`, '5');
+    await clock.advance(1000);
+    assert.equal(device.getCapabilityValue('alarm_generic.gladheid'), false);
+    ctx.client.deliver(`${NAAM}/sensor/temperatuur/state`, '0.8'); // only the temperature changes
+    await clock.advance(1000);
+    assert.equal(device.getCapabilityValue('alarm_generic.gladheid'), true);
+    assert.ok(device.errors.some((line) => /Day statistics failed: kapot/.test(line)));
+  });
+
   describe('nachtvorst', () => {
     it('gaat na zonsondergang aan (Flow één keer), blijft aan tot 2 uur na zonsopkomst', async () => {
       start(winter(28, 14));
