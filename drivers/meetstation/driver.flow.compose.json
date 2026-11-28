@@ -81,6 +81,150 @@
         "en": "Fog risk begins",
         "nl": "Kans op mist begint"
       }
+    },
+    {
+      "id": "dag_afgesloten",
+      "title": {
+        "en": "Day closed",
+        "nl": "Dag afgesloten"
+      },
+      "hint": {
+        "en": "Just after midnight, with the lowest and highest temperature of the day that just ended.",
+        "nl": "Net na middernacht, met de laagste en hoogste temperatuur van de dag die net voorbij is."
+      },
+      "tokens": [
+        {
+          "name": "max",
+          "type": "number",
+          "title": {
+            "en": "Max",
+            "nl": "Max"
+          },
+          "example": 12.4
+        },
+        {
+          "name": "max_tijd",
+          "type": "string",
+          "title": {
+            "en": "Time of max",
+            "nl": "Tijd van max"
+          },
+          "example": "14:05"
+        },
+        {
+          "name": "min",
+          "type": "number",
+          "title": {
+            "en": "Min",
+            "nl": "Min"
+          },
+          "example": -1.2
+        },
+        {
+          "name": "min_tijd",
+          "type": "string",
+          "title": {
+            "en": "Time of min",
+            "nl": "Tijd van min"
+          },
+          "example": "06:40"
+        },
+        {
+          "name": "dagsoort",
+          "type": "string",
+          "title": {
+            "en": "Day type",
+            "nl": "Soort dag"
+          },
+          "example": {
+            "en": "Frost day",
+            "nl": "Vorstdag"
+          }
+        },
+        {
+          "name": "volledig",
+          "type": "boolean",
+          "title": {
+            "en": "Complete",
+            "nl": "Volledig"
+          },
+          "example": true
+        }
+      ]
+    },
+    {
+      "id": "dagsoort_changed",
+      "title": {
+        "en": "Day type changed",
+        "nl": "Soort dag is veranderd"
+      },
+      "hint": {
+        "en": "During the day, e.g. when the temperature reaches 25 °C (summer day).",
+        "nl": "Tijdens de dag, bijvoorbeeld als de temperatuur 25 °C haalt (zomerse dag)."
+      },
+      "tokens": [
+        {
+          "name": "dagsoort",
+          "type": "string",
+          "title": {
+            "en": "Day type",
+            "nl": "Soort dag"
+          },
+          "example": {
+            "en": "Summer day",
+            "nl": "Zomerse dag"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hittegolf_begint",
+      "title": {
+        "en": "Heat wave begins",
+        "nl": "Hittegolf begint"
+      },
+      "hint": {
+        "en": "KNMI definition: at least 5 days in a row of 25 °C or more, of which at least 3 of 30 °C or more. Checked at midnight.",
+        "nl": "KNMI-definitie: minstens 5 dagen achter elkaar 25 °C of meer, waarvan minstens 3 dagen 30 °C of meer. Wordt om middernacht bekeken."
+      }
+    },
+    {
+      "id": "hittegolf_eindigt",
+      "title": {
+        "en": "Heat wave ends",
+        "nl": "Hittegolf eindigt"
+      }
+    },
+    {
+      "id": "nachtvorst_begint",
+      "title": {
+        "en": "Night frost risk begins",
+        "nl": "Kans op nachtvorst begint"
+      },
+      "hint": {
+        "en": "After sunset: dew point 1 °C or lower, temperature 6 °C or lower and pressure not falling fast, or already 1 °C or lower.",
+        "nl": "Na zonsondergang: dauwpunt 1 °C of lager, temperatuur 6 °C of lager en de luchtdruk daalt niet snel, of het is al 1 °C of kouder."
+      },
+      "tokens": [
+        {
+          "name": "temperatuur",
+          "type": "number",
+          "title": {
+            "en": "Temperature",
+            "nl": "Temperatuur"
+          },
+          "example": 4.2
+        },
+        {
+          "name": "dauwpunt",
+          "type": "number",
+          "title": {
+            "en": "Dew point",
+            "nl": "Dauwpunt"
+          },
+          "example": 0.3
+        }
+      ]
     }
   ],
   "conditions": [
@@ -295,6 +439,75 @@
           ]
         }
       ]
+    },
+    {
+      "id": "dagsoort_is",
+      "title": {
+        "en": "Today !{{is|is not}} a …",
+        "nl": "Vandaag !{{is|is geen}} …"
+      },
+      "titleFormatted": {
+        "en": "Today !{{is|is not}} a [[soort]]",
+        "nl": "Vandaag !{{is|is geen}} [[soort]]"
+      },
+      "hint": {
+        "en": "Based on today's lowest and highest temperature so far. A tropical day also counts as a summer and warm day, an ice day also as a frost day.",
+        "nl": "Op basis van de laagste en hoogste temperatuur van vandaag tot nu toe. Een tropische dag telt ook als zomerse en warme dag, een ijsdag ook als vorstdag."
+      },
+      "args": [
+        {
+          "name": "soort",
+          "type": "dropdown",
+          "title": {
+            "en": "Day type",
+            "nl": "Soort dag"
+          },
+          "values": [
+            {
+              "id": "vorstdag",
+              "title": {
+                "en": "frost day (min below 0 °C)",
+                "nl": "vorstdag (min onder 0 °C)"
+              }
+            },
+            {
+              "id": "ijsdag",
+              "title": {
+                "en": "ice day (max below 0 °C)",
+                "nl": "ijsdag (max onder 0 °C)"
+              }
+            },
+            {
+              "id": "warm",
+              "title": {
+                "en": "warm day (max 20 °C or more)",
+                "nl": "warme dag (max 20 °C of meer)"
+              }
+            },
+            {
+              "id": "zomers",
+              "title": {
+                "en": "summer day (max 25 °C or more)",
+                "nl": "zomerse dag (max 25 °C of meer)"
+              }
+            },
+            {
+              "id": "tropisch",
+              "title": {
+                "en": "tropical day (max 30 °C or more)",
+                "nl": "tropische dag (max 30 °C of meer)"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hittegolf_actief",
+      "title": {
+        "en": "There !{{is|is no}} heat wave",
+        "nl": "Er !{{is|is geen}} hittegolf"
+      }
     }
   ],
   "actions": [

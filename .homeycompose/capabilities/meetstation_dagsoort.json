@@ -1,0 +1,11 @@
+{
+  "type": "string",
+  "title": {
+    "en": "Day type",
+    "nl": "Soort dag"
+  },
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "icon": "/assets/dagsoort.svg"
+}

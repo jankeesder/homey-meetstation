@@ -46,5 +46,13 @@
     "close": "Close",
     "result": "Done: __removed__ removed, __reordered__ reordered.",
     "not_cleared": "Not cleared on the broker (no connection): __topics__"
+  },
+  "daytype": {
+    "gewoon": "Ordinary day",
+    "vorstdag": "Frost day",
+    "ijsdag": "Ice day",
+    "warm": "Warm day",
+    "zomers": "Summer day",
+    "tropisch": "Tropical day"
   }
 }

@@ -13,6 +13,17 @@ class MeetstationDriver extends Homey.Driver {
     this.pressureFallingFastTrigger = this.homey.flow.getDeviceTriggerCard('pressure_falling_fast');
     this.gladheidBegintTrigger = this.homey.flow.getDeviceTriggerCard('gladheid_begint');
     this.mistBegintTrigger = this.homey.flow.getDeviceTriggerCard('mist_begint');
+    this.dagAfgeslotenTrigger = this.homey.flow.getDeviceTriggerCard('dag_afgesloten');
+    this.dagsoortChangedTrigger = this.homey.flow.getDeviceTriggerCard('dagsoort_changed');
+    this.hittegolfBegintTrigger = this.homey.flow.getDeviceTriggerCard('hittegolf_begint');
+    this.hittegolfEindigtTrigger = this.homey.flow.getDeviceTriggerCard('hittegolf_eindigt');
+    this.nachtvorstBegintTrigger = this.homey.flow.getDeviceTriggerCard('nachtvorst_begint');
+
+    this.homey.flow.getConditionCard('dagsoort_is')
+      .registerRunListener(async ({ device, soort }) => device.isDayType(soort));
+
+    this.homey.flow.getConditionCard('hittegolf_actief')
+      .registerRunListener(async ({ device }) => device.value('alarm_generic.hittegolf') === true);
 
     this.homey.flow.getConditionCard('voorspelling_is')
       .registerRunListener(async ({ device, letter }) => device.getForecastLetter() === letter);

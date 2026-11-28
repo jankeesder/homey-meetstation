@@ -46,5 +46,13 @@
     "close": "Sluiten",
     "result": "Klaar: __removed__ weggehaald, __reordered__ opnieuw geordend.",
     "not_cleared": "Niet gewist op de broker (geen verbinding): __topics__"
+  },
+  "daytype": {
+    "gewoon": "Gewone dag",
+    "vorstdag": "Vorstdag",
+    "ijsdag": "IJsdag",
+    "warm": "Warme dag",
+    "zomers": "Zomerse dag",
+    "tropisch": "Tropische dag"
   }
 }

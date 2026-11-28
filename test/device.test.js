@@ -178,7 +178,10 @@ describe('device: robustness (1.3.4)', () => {
 
     assert.equal(overlap, false);
     assert.deepEqual(reordered, ['measure_pressure', 'meetstation_modus', 'meetstation_updatemodus',
-      'meetstation_voorspelling', 'meetstation_drukverandering']);
+      'meetstation_voorspelling', 'meetstation_drukverandering',
+      // 1.4.0: added at the start of the device (derived from the temperature), so after the forecast
+      'measure_temperature.max_vandaag', 'measure_temperature.min_vandaag', 'measure_temperature.max_gisteren',
+      'measure_temperature.min_gisteren', 'meetstation_dagsoort', 'alarm_generic.hittegolf']);
     assert.deepEqual(device.getCapabilities(), caps.sortByOrder(device.getCapabilities()));
     assert.equal(device.getCapabilityValue('measure_pressure'), 1009.1);
     assert.equal(device.getCapabilityValue('measure_temperature'), 7.5);

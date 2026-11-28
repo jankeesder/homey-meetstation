@@ -74,8 +74,10 @@ const CONFIGURED = {
   broker: '10.0.4.99', port: 1883, username: '', password: '', settingsVersion: 2,
 };
 
-async function createApp({ clock = null, settings = CONFIGURED, realClient = false } = {}) {
-  const homey = fake.createHomey({ clock, settings });
+async function createApp({
+  clock = null, settings = CONFIGURED, realClient = false, location = null,
+} = {}) {
+  const homey = fake.createHomey({ clock, settings, location });
   const app = new MeetstationApp();
   app.homey = homey;
   homey.app = app;

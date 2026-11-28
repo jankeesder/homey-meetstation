@@ -63,8 +63,10 @@ Daarna komen de afgeleide waarden, alleen als hun invoer er is:
 
 - **Voorspelling en Drukverandering 3 uur:** met luchtdruk (zeeniveau).
 - **Kans op mist en Kans op gladheid:** met temperatuur, luchtvochtigheid en dauwpunt.
+- **Max./Min. vandaag, Max./Min. gisteren, Soort dag en Hittegolf** (sinds 1.4.0): met temperatuur.
+- **Kans op nachtvorst** (sinds 1.4.0): met temperatuur en dauwpunt; de luchtdruk telt mee als die er is.
 
-Alle waarden hebben Insights.
+Alle waarden hebben Insights, behalve Max. en Min. vandaag (die lopen op en beginnen elke nacht opnieuw; de waarden van gisteren geven de grafiek per dag).
 
 ### Sensoren erbij en eraf
 
@@ -215,6 +217,49 @@ Het station meet alleen; de app maakt de voorspelling, omdat alleen de app de ge
 
 **Hoe goed is het?** Zambretti is een eenvoudige lokale verwachting voor ongeveer 6–12 uur vooruit. Volgens de meeste bronnen klopt hij in ongeveer 70–80 % van de gevallen, en minder goed bij buien. Wind, neerslagradar en weermodellen gebruikt hij niet. De officiële verwachting blijft het KNMI-apparaat in Homey.
 
+## Dagstatistiek (sinds 1.4.0)
+
+De app houdt per dag de laagste en hoogste temperatuur bij, met het tijdstip. Een dag loopt van middernacht tot middernacht in de tijdzone van Homey; de dagen van 23 en 25 uur rond de zomertijd tellen gewoon mee. Alleen live metingen tellen, geen bewaarde (retained) berichten.
+
+- **Op het apparaat:** Max. vandaag en Min. vandaag (tot nu toe, zonder Insights), Max. gisteren en Min. gisteren (met Insights: één waarde per dag), Soort dag en Hittegolf.
+- **Om middernacht** sluit de app de dag af, ook als het station dan stil is (binnen 30 s na 00:00). De trigger **Dag afgesloten** geeft `max`, `max_tijd`, `min`, `min_tijd` (HH:MM), `dagsoort` en `volledig`.
+- **Volledig:** een dag waarop in totaal meer dan 3 uur geen meting binnenkwam (een gat telt vanaf 20 minuten; de traagste modus meet elke 15 minuten), is onvolledig. Dat gebeurt ook als de app midden op de dag voor het eerst start. In het log: `Day 2026-11-28 closed: min -1.2 at 06:00, max 12.4 at 14:00, Vorstdag, complete (0 min without data)`.
+- **Herstart:** de dag staat in de device store (hoogstens elke 5 minuten, bij het afsluiten van een dag en bij het stoppen weggeschreven), dus een herstart laat minimum en maximum doorlopen. Was de app over middernacht uit, dan sluit hij de oude dag bij de start af; is dat niet gisteren, dan blijven de waarden van gisteren leeg en komt er geen trigger.
+
+### Soort dag (KNMI)
+
+| Soort | Grens | Dagwaarde |
+|---|---|---|
+| Vorstdag | minimum onder 0 °C | Min |
+| IJsdag | maximum onder 0 °C | Max |
+| Warme dag | maximum 20 °C of meer | Max |
+| Zomerse dag | maximum 25 °C of meer | Max |
+| Tropische dag | maximum 30 °C of meer | Max |
+
+Waarden worden eerst op 0,1 °C afgerond, zoals het KNMI doet (24,96 telt als 25,0). Het apparaat toont de meest opvallende: hooguit één koude (ijsdag, anders vorstdag) en één warme (tropisch, anders zomers, anders warm), bijvoorbeeld "Vorstdag · warme dag"; anders "Gewone dag". De voorwaarde **Vandaag is een …** is ruimer: een tropische dag is ook een zomerse en een warme dag, een ijsdag ook een vorstdag. De trigger **Soort dag is veranderd** gaat af als de soort tijdens de dag verandert, niet bij de eerste meting na middernacht.
+
+Het KNMI meet officieel in De Bilt op 1,5 m hoogte in de schaduw; dit zijn de waarden van je eigen tuin.
+
+### Hittegolf (KNMI)
+
+Minstens 5 dagen achter elkaar met een maximum van 25 °C of meer, waarvan minstens 3 met 30 °C of meer. De app kijkt om middernacht naar de reeks warme dagen die met de afgesloten dag eindigt (hij bewaart 14 dagen). Eenmaal begonnen, duurt de hittegolf tot de eerste dag onder 25 °C, ook als hij langer dan 14 dagen duurt. Een dag waarvan niets bewaard is (app uit), breekt de reeks. Triggers: **Hittegolf begint** en **Hittegolf eindigt**; voorwaarde: **Er is een hittegolf**.
+
+## Kans op nachtvorst (sinds 1.4.0)
+
+Een waarschuwing vooraf voor de komende nacht, naast **Kans op gladheid** (dat gaat over nu). In een heldere, windstille nacht zakt de temperatuur tot ongeveer het dauwpunt.
+
+- **Wanneer:** van zonsondergang tot zonsopkomst. De app rekent de tijden zelf uit met de locatie van Homey (daarom vraagt 1.4.0 die toestemming). Zonder locatie: van 18:00 tot 08:00.
+- **Aan** (alleen 's nachts):
+  - dauwpunt ≤ 1 °C **en** temperatuur ≤ 6 °C **en** de luchtdruk daalt niet sneller dan 1 hPa per 3 uur (snel dalende druk betekent meestal wolken en wind, dus minder uitstraling), **of**
+  - de temperatuur is al ≤ 1 °C.
+
+  De luchtdruk telt alleen mee als het station die meet en de laatste meting hooguit 30 minuten oud is.
+- **Uit:** als het dauwpunt boven 2 °C komt, of 2 uur na zonsopkomst. In die 2 uur na zonsopkomst gaat hij niet meer aan.
+- **Stil station:** op oude waarden gaat het alarm niet aan; overdag gaat het wel uit.
+- **Trigger:** **Kans op nachtvorst begint**, met `temperatuur` en `dauwpunt`. In het log: `Night frost risk on: night, temperature 4, dew point 0.3, pressure change 0.4 hPa/3 h`.
+
+**Grenzen:** wind meet het station niet, dus een heldere maar winderige nacht geeft soms vals alarm. Vlak boven het gras (grondvorst) is het vaak 3–5 °C kouder dan op sensorhoogte; daarom zijn de grenzen ruim.
+
 ## Flowkaarten
 
 | Soort | Kaart | Token |
@@ -224,6 +269,12 @@ Het station meet alleen; de app maakt de voorspelling, omdat alleen de app de ge
 | Trigger | Luchtdruk daalt snel (< −3,0 hPa/3 uur) | `drukverandering` (hPa/3 uur) |
 | Trigger | Kans op gladheid begint | – |
 | Trigger | Kans op mist begint | – |
+| Trigger | Dag afgesloten (net na middernacht) | `max`, `max_tijd`, `min`, `min_tijd`, `dagsoort`, `volledig` |
+| Trigger | Soort dag is veranderd | `dagsoort` |
+| Trigger | Hittegolf begint / Hittegolf eindigt | – |
+| Trigger | Kans op nachtvorst begint | `temperatuur`, `dauwpunt` |
+| Voorwaarde | Vandaag is (geen) … (vorst-, ijs-, warme, zomerse, tropische dag) | – |
+| Voorwaarde | Er is (geen) hittegolf | – |
 | Voorwaarde | Voorspelling is (niet) … (keuze uit de 26 teksten) | – |
 | Voorwaarde | OTA staat aan/uit | – |
 | Actie | Zet OTA aan/uit | – |

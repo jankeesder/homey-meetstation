@@ -28,7 +28,14 @@
     "meetstation_voorspelling",
     "meetstation_drukverandering",
     "alarm_generic.mist",
-    "alarm_generic.gladheid"
+    "alarm_generic.gladheid",
+    "measure_temperature.max_vandaag",
+    "measure_temperature.min_vandaag",
+    "measure_temperature.max_gisteren",
+    "measure_temperature.min_gisteren",
+    "meetstation_dagsoort",
+    "alarm_generic.hittegolf",
+    "alarm_generic.nachtvorst"
   ],
   "capabilitiesOptions": {
     "measure_temperature": {
@@ -112,6 +119,64 @@
         "nl": "Paneelspanning"
       },
       "decimals": 2
+    },
+    "measure_temperature.max_vandaag": {
+      "title": {
+        "en": "Max today",
+        "nl": "Max. vandaag"
+      },
+      "decimals": 1,
+      "preventInsights": true
+    },
+    "measure_temperature.min_vandaag": {
+      "title": {
+        "en": "Min today",
+        "nl": "Min. vandaag"
+      },
+      "decimals": 1,
+      "preventInsights": true
+    },
+    "measure_temperature.max_gisteren": {
+      "title": {
+        "en": "Max yesterday",
+        "nl": "Max. gisteren"
+      },
+      "decimals": 1
+    },
+    "measure_temperature.min_gisteren": {
+      "title": {
+        "en": "Min yesterday",
+        "nl": "Min. gisteren"
+      },
+      "decimals": 1
+    },
+    "alarm_generic.hittegolf": {
+      "title": {
+        "en": "Heat wave",
+        "nl": "Hittegolf"
+      },
+      "insightsTitleTrue": {
+        "en": "Heat wave",
+        "nl": "Hittegolf"
+      },
+      "insightsTitleFalse": {
+        "en": "No heat wave",
+        "nl": "Geen hittegolf"
+      }
+    },
+    "alarm_generic.nachtvorst": {
+      "title": {
+        "en": "Night frost risk",
+        "nl": "Kans op nachtvorst"
+      },
+      "insightsTitleTrue": {
+        "en": "Night frost risk",
+        "nl": "Kans op nachtvorst"
+      },
+      "insightsTitleFalse": {
+        "en": "No night frost risk",
+        "nl": "Geen kans op nachtvorst"
+      }
     }
   },
   "energy": {

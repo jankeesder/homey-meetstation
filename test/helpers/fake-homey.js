@@ -177,7 +177,9 @@ function realTimers() {
   };
 }
 
-function createHomey({ clock = null, settings = {}, language = 'nl' } = {}) {
+function createHomey({
+  clock = null, settings = {}, language = 'nl', location = null,
+} = {}) {
   const timers = clock || realTimers();
   const store = new Map(Object.entries(settings).map(([k, v]) => [k, copy(v)]));
   const settingsEvents = new EventEmitter();
@@ -223,6 +225,11 @@ function createHomey({ clock = null, settings = {}, language = 'nl' } = {}) {
     }),
     i18n: { getLanguage: () => language },
     clock: { getTimezone: () => 'Europe/Amsterdam' },
+    // Like Homey without the permission or without a location: throws.
+    geolocation: {
+      getLatitude() { if (!location) throw new Error('No location'); return location.latitude; },
+      getLongitude() { if (!location) throw new Error('No location'); return location.longitude; },
+    },
     setTimeout: (fn, ms) => timers.setTimeout(fn, ms),
     setInterval: (fn, ms) => timers.setInterval(fn, ms),
     clearTimeout: (id) => timers.clear(id),

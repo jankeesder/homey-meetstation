@@ -7,6 +7,8 @@ const {
 const caps = require('../../lib/capabilities');
 const battery = require('../../lib/battery');
 const forecast = require('../../lib/forecast');
+const daystats = require('../../lib/daystats');
+const nightfrost = require('../../lib/nightfrost');
 const { LatestQueue } = require('../../lib/latestqueue');
 
 // Store at most one pressure reading per this interval (OTA mode measures every 30 s).
@@ -20,6 +22,12 @@ const CHECK_INTERVAL_MS = 30 * 1000;
 
 // Report a message whose handling (calls to Homey) takes longer than this; the queue keeps waiting.
 const SLOW_MESSAGE_MS = 30 * 1000;
+
+// Write the day statistics at most this often (and right away when a day closes, and when stopping).
+const DAY_SAVE_MS = 5 * 60 * 1000;
+
+// Use the pressure change for the night frost rule only when the newest pressure reading is this recent.
+const PRESSURE_FRESH_MS = 30 * 60 * 1000;
 
 // "Sensoren opnieuw zoeken" removes sensors without a message for this long.
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -71,6 +79,9 @@ class MeetstationDevice extends Homey.Device {
     this.historySavedAt = 0;
     this.recentVoltages = []; // last valid battery voltages, for the percentage (memory only)
     this.seen = this.getStoreValue('capSeen') || {};
+    this.day = { today: null, days: [], heatwave: false, ...(this.getStoreValue('dayStats') || {}) };
+    this.daySavedAt = 0;
+    this.tickPending = false;
 
     const appLive = this.homey.app.getStationLastLive(this.naam);
     const storedLive = this.getStoreValue('lastLive');
@@ -81,6 +92,7 @@ class MeetstationDevice extends Homey.Device {
     await this.step('Preparing capabilities', () => this.prepareCapabilities());
     await this.step('Registering the OTA switch', () => this.registerUpdateModeListener());
     await this.saveLive();
+    await this.step('Restoring the day statistics', () => this.rolloverDay(Date.now()));
 
     // Fill values right away from the retained messages the app already received (through the same
     // queue as live messages, so never two at once). A topic the device has no capability for yet
@@ -89,7 +101,7 @@ class MeetstationDevice extends Homey.Device {
       this.enqueue(parseTopic(topic), payload, true);
     }
     this.ready = true;
-    this.checkTimer = this.homey.setInterval(() => this.checkAvailability().catch(this.error), CHECK_INTERVAL_MS);
+    this.checkTimer = this.homey.setInterval(() => this.tick(), CHECK_INTERVAL_MS);
 
     // Not awaited: a slow call to Homey must not hold up the start. Forecast and fog/frost follow
     // from what the retained messages filled in.
@@ -136,6 +148,7 @@ class MeetstationDevice extends Homey.Device {
     await this.saveHistory();
     await this.saveSeen();
     await this.saveLive();
+    await this.saveDay();
   }
 
   async onDeleted() {
@@ -222,6 +235,11 @@ class MeetstationDevice extends Homey.Device {
     await this.setStoreValue('lastLive', this.lastLive).catch(this.error);
   }
 
+  async saveDay() {
+    this.daySavedAt = Date.now();
+    await this.setStoreValue('dayStats', this.day).catch(this.error);
+  }
+
   async saveHistory() {
     this.historySavedAt = Date.now();
     await this.setStoreValue('pressureHistory', this.history).catch(this.error);
@@ -267,6 +285,7 @@ class MeetstationDevice extends Homey.Device {
       if (value === null) return; // nan: sensor failed, ignore
       await this.setValue(parsed.capability, value);
       if (parsed.capability === 'measure_voltage') await this.updateBatteryPercent(value);
+      if (parsed.capability === 'measure_temperature' && !retained) await this.addTemperature(value);
 
       if (parsed.capability === 'measure_pressure' && !retained) {
         await this.addPressureReading(value);
@@ -274,6 +293,7 @@ class MeetstationDevice extends Homey.Device {
       }
       if (['temperatuur', 'luchtvochtigheid', 'dauwpunt'].includes(parsed.sensor)) {
         await this.updateFogAndFrost(!retained);
+        await this.updateNightFrost(!retained);
       }
       return;
     }
@@ -328,6 +348,7 @@ class MeetstationDevice extends Homey.Device {
   async updateDerived(live) {
     await this.updateForecast(live);
     await this.updateFogAndFrost(live);
+    await this.updateNightFrost(live);
   }
 
   /** Pressure change over 3 h and the Zambretti forecast. `live`: allowed to fire Flow triggers. */
@@ -397,6 +418,170 @@ class MeetstationDevice extends Homey.Device {
     if (percent !== null) await this.setValue('measure_battery', percent);
   }
 
+  // ---- Every 30 s: availability, midnight, night frost ----
+
+  tick() {
+    this.checkAvailability().catch(this.error);
+    // Through the message queue, so a closing day or the night frost alarm never runs at the same time
+    // as a message (no double Flow triggers). At most one waiting tick.
+    if (this.tickPending || this.deleted) return;
+    this.tickPending = true;
+    this.queue.runExclusive(async () => {
+      try {
+        await this.rolloverDay(Date.now());
+        await this.updateNightFrost(true);
+      } finally {
+        this.tickPending = false;
+      }
+    }).catch((err) => this.error('Periodic update failed:', reasonOf(err)));
+  }
+
+  // ---- Day statistics (lib/daystats.js) ----
+
+  timeZone() {
+    return this.homey.clock.getTimezone();
+  }
+
+  /**
+   * Closes the stored day when midnight has passed (also when the app was off) and starts a new one.
+   * At the start of the app (first call) it also shows the stored values.
+   */
+  async rolloverDay(now) {
+    if (!this.hasCapability('measure_temperature')) return;
+    const key = daystats.dateKey(now, this.timeZone());
+    const { today } = this.day;
+    if (today && today.date === key && this.dayShown) return;
+    if (!today || today.date !== key) {
+      if (today) await this.closeDay(today, key);
+      this.day.today = daystats.newDay(key);
+      await this.saveDay();
+    }
+    this.dayShown = true;
+    await this.showDay();
+  }
+
+  async closeDay(today, newKey) {
+    const summary = daystats.closeDay(today, this.timeZone());
+    this.day.days = daystats.addSummary(this.day.days, summary);
+    const isYesterday = summary.date === daystats.addDays(newKey, -1);
+    const typeText = this.dayTypeText(summary.min, summary.max);
+    const missing = Math.round(summary.missingMs / 60000);
+    this.log(`Day ${summary.date} closed: min ${summary.min} at ${this.formatHour(summary.minAt)}, max ${summary.max} at `
+      + `${this.formatHour(summary.maxAt)}, ${typeText}, ${summary.complete ? 'complete' : 'incomplete'} (${missing} min without data)`);
+    if (isYesterday && summary.min !== null) {
+      await this.driver.dagAfgeslotenTrigger.trigger(this, {
+        max: summary.max,
+        max_tijd: this.formatHour(summary.maxAt),
+        min: summary.min,
+        min_tijd: this.formatHour(summary.minAt),
+        dagsoort: typeText,
+        volledig: summary.complete,
+      }).catch(this.error);
+    }
+
+    const wasOn = this.day.heatwave === true;
+    const on = daystats.isHeatwave(this.day.days, wasOn);
+    this.day.heatwave = on;
+    if (on !== wasOn) {
+      this.log(`Heat wave ${on ? 'begins' : 'ends'} (${summary.date})`);
+      await this.setValue('alarm_generic.hittegolf', on);
+      const trigger = on ? this.driver.hittegolfBegintTrigger : this.driver.hittegolfEindigtTrigger;
+      await trigger.trigger(this, {}).catch(this.error);
+    }
+  }
+
+  /** Shows today's and yesterday's values and the heat wave from the stored day statistics. */
+  async showDay() {
+    const { today, days } = this.day;
+    if (!today) return;
+    await this.setValue('measure_temperature.max_vandaag', today.max);
+    await this.setValue('measure_temperature.min_vandaag', today.min);
+    await this.setValue('meetstation_dagsoort', today.min === null ? null : this.dayTypeText(today.min, today.max));
+    const last = days[days.length - 1];
+    const yesterday = last && last.date === daystats.addDays(today.date, -1) ? last : null;
+    await this.setValue('measure_temperature.max_gisteren', yesterday ? yesterday.max : null);
+    await this.setValue('measure_temperature.min_gisteren', yesterday ? yesterday.min : null);
+    await this.setValue('alarm_generic.hittegolf', this.day.heatwave === true);
+  }
+
+  /** A live temperature: today's minimum, maximum and day type. */
+  async addTemperature(value) {
+    if (!this.hasCapability('measure_temperature')) return;
+    const now = Date.now();
+    await this.rolloverDay(now);
+    const before = this.day.today;
+    const today = daystats.addSample(before, value, now, this.timeZone());
+    today.typeKey = daystats.dayTypes(today.min, today.max).join('+') || 'gewoon';
+    this.day.today = today;
+
+    await this.setValue('measure_temperature.max_vandaag', today.max);
+    await this.setValue('measure_temperature.min_vandaag', today.min);
+    const text = this.dayTypeText(today.min, today.max);
+    await this.setValue('meetstation_dagsoort', text);
+    // Not on the first measurement of the day: that is the start of a day, not a change.
+    if (before.min !== null && before.typeKey !== today.typeKey) {
+      this.log(`Day type changed to ${text}`);
+      await this.driver.dagsoortChangedTrigger.trigger(this, { dagsoort: text }).catch(this.error);
+    }
+    if (now - this.daySavedAt >= DAY_SAVE_MS) await this.saveDay();
+  }
+
+  dayTypeText(min, max) {
+    const types = daystats.dayTypes(min, max);
+    if (types.length === 0) return this.homey.__('daytype.gewoon');
+    return types.map((type) => this.homey.__(`daytype.${type}`)).join(' · ');
+  }
+
+  /** For the condition card: today (so far) is a day of this type. */
+  isDayType(type) {
+    const { today } = this.day;
+    return Boolean(today) && daystats.isDayType(today.min, today.max, type);
+  }
+
+  // ---- Night frost (lib/nightfrost.js) ----
+
+  /** Homey's location, or null (then night counts from 18:00 to 08:00). */
+  location() {
+    try {
+      const latitude = this.homey.geolocation.getLatitude();
+      const longitude = this.homey.geolocation.getLongitude();
+      if (Number.isFinite(latitude) && Number.isFinite(longitude) && !(latitude === 0 && longitude === 0)) {
+        return { latitude, longitude };
+      }
+    } catch (err) {
+      // no location (or no permission): fixed hours
+    }
+    return null;
+  }
+
+  /** Night frost risk for the coming night. `live`: allowed to fire the Flow trigger. */
+  async updateNightFrost(live) {
+    if (!this.hasCapability('alarm_generic.nachtvorst')) return;
+    const now = Date.now();
+    const when = nightfrost.phase(now, this.location(), this.timeZone());
+    // A silent station has old values: then only switch off when it is day.
+    if (!this.getAvailable() && when !== 'day') return;
+
+    const temperature = this.getCapabilityValue('measure_temperature');
+    const dew = this.getCapabilityValue('measure_temperature.dauwpunt');
+    const latest = this.history[this.history.length - 1];
+    const pressureChange = latest && now - latest.t <= PRESSURE_FRESH_MS
+      ? forecast.pressureChange3h(this.history, latest.t) : null;
+    const current = this.getCapabilityValue('alarm_generic.nachtvorst');
+    const on = nightfrost.nightFrost({
+      phase: when, temperature, dew, pressureChange, wasOn: current === true,
+    });
+    if (on === null || on === current) return;
+    if (!await this.setValue('alarm_generic.nachtvorst', on)) return;
+    if (current !== null) {
+      this.log(`Night frost risk ${on ? 'on' : 'off'}: ${when}, temperature ${temperature}, dew point ${dew}, `
+        + `pressure change ${pressureChange === null ? 'unknown' : pressureChange} hPa/3 h`);
+    }
+    if (on && live && current === false) {
+      await this.driver.nachtvorstBegintTrigger.trigger(this, { temperatuur: temperature, dauwpunt: dew }).catch(this.error);
+    }
+  }
+
   /**
    * Unavailable after 3 x the interval of the last known modus, at least 15 minutes. The message says
    * whether the station is silent or the app has no connection to the broker. Every change is logged
@@ -438,6 +623,12 @@ class MeetstationDevice extends Homey.Device {
 
   minutesAgo(ms, now) {
     return Math.round((now - ms) / 6000) / 10;
+  }
+
+  /** HH:MM in Homey's time zone (Flow tokens), '' for none. */
+  formatHour(ms) {
+    if (typeof ms !== 'number') return '';
+    return new Date(ms).toLocaleTimeString('nl-NL', { timeZone: this.timeZone(), hour: '2-digit', minute: '2-digit', hour12: false });
   }
 
   /** HH:MM:SS in Homey's time zone, for the log. */
