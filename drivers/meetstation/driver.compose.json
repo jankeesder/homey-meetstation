@@ -46,14 +46,22 @@
         "en": "Pressure (sea level)",
         "nl": "Luchtdruk (zeeniveau)"
       },
-      "decimals": 1
+      "decimals": 1,
+      "units": {
+        "en": "hPa",
+        "nl": "hPa"
+      }
     },
     "measure_pressure.station": {
       "title": {
         "en": "Pressure (station)",
         "nl": "Luchtdruk (station)"
       },
-      "decimals": 1
+      "decimals": 1,
+      "units": {
+        "en": "hPa",
+        "nl": "hPa"
+      }
     },
     "measure_voltage": {
       "title": {

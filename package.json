@@ -1,6 +1,6 @@
 {
   "name": "nl.meetstation",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "main": "app.js",
   "directories": {
     "lib": "lib",

@@ -194,7 +194,11 @@ class MeetstationDevice extends Homey.Device {
     let current = {};
     try { current = this.getCapabilityOptions(capability) || {}; } catch (err) { /* no options yet */ }
     const differs = Object.keys(wanted).some((k) => JSON.stringify(current[k]) !== JSON.stringify(wanted[k]));
-    if (differs) await this.setCapabilityOptions(capability, { ...current, ...wanted }).catch(this.error);
+    if (!differs) return;
+    // setCapabilityOptions replaces all options: keep the current ones (e.g. from Homey) and add ours.
+    await this.setCapabilityOptions(capability, { ...current, ...wanted })
+      .then(() => this.log(`Options of ${capability} updated: ${Object.keys(wanted).filter((k) => JSON.stringify(current[k]) !== JSON.stringify(wanted[k])).join(', ')}`))
+      .catch(this.error);
   }
 
   /**

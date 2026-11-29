@@ -1,4 +1,8 @@
 {
+  "1.4.2": {
+    "en": "Air pressure (sea level and station) is now shown in hPa, the unit of the KNMI and the WMO, instead of mbar. 1 mbar = 1 hPa, so the values and the Insights history stay the same.",
+    "nl": "De luchtdruk (zeeniveau en station) staat nu in hPa, de eenheid van het KNMI en de WMO, in plaats van mbar. 1 mbar = 1 hPa, dus de waarden en de Insights-geschiedenis blijven gelijk."
+  },
   "1.4.1": {
     "en": "Fixes: damaged stored day statistics no longer stop the day values (the app starts a fresh day), and an error there no longer skips the fog, frost and night frost update. Sunrise and sunset are now right far from Europe too (morning in New Zealand no longer counts as night). A Flow started by Day closed already sees yesterday's new values.",
     "nl": "Verbeterd: beschadigde opgeslagen dagstatistiek legt de dagwaarden niet meer stil (de app begint een nieuwe dag), en een fout daarin slaat mist, gladheid en nachtvorst niet meer over. Zonsopkomst en -ondergang kloppen nu ook ver buiten Europa (de ochtend in Nieuw-Zeeland telt niet meer als nacht). Een Flow die start op Dag afgesloten ziet de nieuwe waarden van gisteren al."

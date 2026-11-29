@@ -99,6 +99,14 @@ Doe dat vóór Sensoren opnieuw zoeken, of laat het herstellen het doen.
 - **OTA aan/uit** (schakelaar, of de Flowkaart "Zet OTA aan/uit") publiceert `ON`/`OFF` retained met QoS 1 op `<naam>/ota_mode`. Bevestigt de broker dat niet binnen 10 s, dan meldt de schakelaar of de Flow een fout (sinds 1.3.4). Het station leest dat bij de volgende ronde. Daarna meldt de Update modus `OTA (30 s)` en is het station bereikbaar op `<naam>.local`.
 - **Oudere apparaten:** een apparaat dat met een oudere versie is toegevoegd, houdt zijn waarden. Ontbrekende waarden komen erbij zodra hun topic binnenkomt. Je hoeft het niet opnieuw toe te voegen.
 
+## Luchtdruk in hPa (sinds 1.4.2)
+
+De luchtdruk (zeeniveau en station) staat in **hPa**, de eenheid van het KNMI en de WMO. De stations sturen al hPa; Homey toonde bij `measure_pressure` standaard "mbar". Omdat 1 mbar = 1 hPa, verandert alleen de eenheid: niets wordt omgerekend, en de capability-ID's blijven gelijk, dus de Insights-grafiek loopt door.
+
+- Nieuwe apparaten krijgen `units: hPa` uit het driver-manifest.
+- Bestaande apparaten krijgen het bij de start van de app (`setCapabilityOptions`), alleen voor de druk-capabilities die ze hebben en alleen als de eenheid nog geen hPa is. `setCapabilityOptions` vervangt alle opties van een capability; de app leest daarom eerst de huidige opties en schrijft ze samen met `units` terug, zodat bijvoorbeeld de titel "Luchtdruk (station)" blijft. In het log: `Options of measure_pressure updated: units`.
+- Drukverandering 3 uur stond al in hPa/3 uur.
+
 ## Vangnet tegen te veel berichten (sinds 1.3.2)
 
 **Wat er op 27 november 2026 misging.** meetstation-1 kreeg een zonnepaneel. Bij weinig licht (±300 lx, paneel ±4,4 V, accu ±4,1 V) zit de laadchip op de grens. De Laden-ingang (CHRG) klappert dan tussen aan en uit. ESPHome publiceert elke wissel, ongefilterd en retained. Zo kwamen er ongeveer 1000 berichten per seconde op `meetstation-1/binary_sensor/laden/state`. Dat is gemeten op de broker, met de app uitgeschakeld: 55 724 × `ON` en 55 723 × `OFF` in ongeveer een minuut.
